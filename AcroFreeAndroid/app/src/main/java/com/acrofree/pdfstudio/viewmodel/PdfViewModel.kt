@@ -134,7 +134,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 val eagerLimit = minOf(count, 25)
                 for (i in 0 until count) {
                     val rot = rotations[i] ?: 0
-                    val bmp = if (i < eagerLimit) PdfEngine.renderPageBitmap(workingFile, i, scale = 1.6f, extraRotation = rot) else null
+                    val bmp = if (i < eagerLimit) PdfEngine.renderPageBitmap(workingFile, i, scale = 2.6f, extraRotation = rot) else null
                     val thumb = PdfEngine.renderPageBitmap(workingFile, i, scale = 0.35f, extraRotation = rot)
                     _uiState.update { s ->
                         s.copy(
@@ -155,8 +155,11 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setZoom(zoom: Float) {
-        _uiState.update { it.copy(zoom = zoom.coerceIn(0.5f, 3.0f)) }
+        _uiState.update { it.copy(zoom = zoom.coerceIn(0.75f, 4.0f)) }
     }
+    fun zoomIn() = setZoom(_uiState.value.zoom + 0.35f)
+    fun zoomOut() = setZoom(_uiState.value.zoom - 0.35f)
+    fun resetZoom() = setZoom(1.0f)
 
     fun toggleViewMode() {
         _uiState.update {
