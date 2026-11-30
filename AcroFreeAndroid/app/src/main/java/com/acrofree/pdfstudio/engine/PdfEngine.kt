@@ -22,68 +22,35 @@ import java.io.FileOutputStream
 object PdfEngine {
 
     fun createSamplePdf(outputFile: File) {
-        PDDocument().use { doc ->
-            doc.documentInformation.title = "AcroFree PDF Studio — Welcome Guide"
-            doc.documentInformation.author = "AcroFree PDF Studio"
-            doc.documentInformation.subject = "100% Free Android PDF Reader & Editor"
-
-            // Page 1: Welcome & Unlocked Tools
-            val p1 = PDPage(PDRectangle.LETTER)
-            doc.addPage(p1)
-            PDPageContentStream(doc, p1).use { cs ->
-                cs.setNonStrokingColor(30, 34, 42)
-                cs.addRect(0f, 690f, 612f, 102f)
-                cs.fill()
-                cs.setNonStrokingColor(225, 37, 27)
-                cs.addRect(0f, 684f, 612f, 6f)
-                cs.fill()
-
-                drawText(cs, PDType1Font.HELVETICA_BOLD, 22f, 48f, 744f, 255, 255, 255, "ACROFREE PDF STUDIO")
-                drawText(cs, PDType1Font.HELVETICA, 11f, 48f, 718f, 215, 220, 228, "Free Android PDF Reader, Viewer & Editor — All Pro Tools Unlocked")
-
-                drawText(cs, PDType1Font.HELVETICA_BOLD, 16f, 48f, 642f, 30, 34, 42, "All Features Free Forever (No Subscription)")
-                val items = listOf(
-                    "1. View & Read: Continuous/Single Page, Pinch Zoom, Rotate, Dark & Sepia Reading Modes.",
-                    "2. Annotate: Highlight, Underline, Strikethrough, Freehand Draw, Shapes & Sticky Notes.",
-                    "3. Edit & Redact: Add custom text boxes and permanently black out sensitive areas.",
-                    "4. Fill & Sign: Finger-draw signatures, typed signatures, checkmarks & official stamps.",
-                    "5. Organize Pages: Reorder, rotate, duplicate, delete, or insert blank pages.",
-                    "6. Combine & Split: Merge multiple PDFs into one or extract custom page ranges.",
-                    "7. Watermark & Page Numbers: Diagonal watermarks, headers, footers & numbering.",
-                    "8. Search, Read Aloud & Export: Full-text search, Android TTS, PNG & TXT export."
-                )
-                items.forEachIndexed { idx, line ->
-                    drawText(cs, PDType1Font.HELVETICA, 10f, 48f, 608f - idx * 24f, 55, 62, 74, line)
-                }
-                drawText(cs, PDType1Font.HELVETICA, 9f, 48f, 42f, 120, 125, 135, "Page 1 — AcroFree Android Sample Document")
+        val doc = android.graphics.pdf.PdfDocument()
+        try {
+            val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE; textSize = 22f; isFakeBoldText = true
             }
-
-            // Page 2: Fill & Sign Test Form
-            val p2 = PDPage(PDRectangle.LETTER)
-            doc.addPage(p2)
-            PDPageContentStream(doc, p2).use { cs ->
-                drawText(cs, PDType1Font.HELVETICA_BOLD, 16f, 48f, 730f, 30, 34, 42, "SAMPLE APPROVAL & SIGN-OFF FORM")
-                cs.setNonStrokingColor(225, 37, 27)
-                cs.addRect(48f, 718f, 516f, 2f)
-                cs.fill()
-                drawText(cs, PDType1Font.HELVETICA, 10f, 48f, 694f, 95, 102, 115, "Test Add Text, Checkmark, Stamp, Redact, and Fill & Sign on the boxes below.")
-
-                listOf("Full Name:" to 625f, "Department:" to 570f, "Reference ID:" to 515f).forEach { (label, y) ->
-                    drawText(cs, PDType1Font.HELVETICA_BOLD, 11f, 48f, y + 8f, 30, 34, 42, label)
-                    cs.setStrokingColor(180, 186, 196)
-                    cs.setLineWidth(1f)
-                    cs.addRect(180f, y - 4f, 384f, 28f)
-                    cs.stroke()
-                }
-
-                drawText(cs, PDType1Font.HELVETICA_BOLD, 11f, 48f, 340f, 30, 34, 42, "Signature:")
-                cs.setStrokingColor(180, 186, 196)
-                cs.addRect(48f, 240f, 300f, 88f)
-                cs.stroke()
-                drawText(cs, PDType1Font.HELVETICA, 9f, 48f, 42f, 120, 125, 135, "Page 2 — AcroFree Android Sample Document")
+            val subPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(215, 220, 228); textSize = 11f
             }
-
-            doc.save(outputFile)
+            val headingPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(30, 34, 42); textSize = 16f; isFakeBoldText = true
+            }
+            val bodyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(55, 62, 74); textSize = 11f
+            }
+            val fillPaint = android.graphics.Paint()
+            val p1 = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, 1).create())
+            val c1 = p1.canvas
+            fillPaint.color = Color.rgb(30, 34, 42); c1.drawRect(0f, 0f, 612f, 102f, fillPaint)
+            fillPaint.color = Color.rgb(225, 37, 27); c1.drawRect(0f, 102f, 612f, 108f, fillPaint)
+            c1.drawText("ACROFREE PDF STUDIO", 48f, 52f, titlePaint)
+            c1.drawText("Free Android PDF Reader, Viewer & Editor - All Pro Tools Unlocked", 48f, 78f, subPaint)
+            c1.drawText("All Features Free Forever (No Subscription)", 48f, 152f, headingPaint)
+            c1.drawText("Tap the folder icon at top-right to open any PDF on your phone.", 48f, 200f, bodyPaint)
+            c1.drawText("Use the toolbar below to Highlight, Draw, Add Text, Redact, Sign & Stamp.", 48f, 230f, bodyPaint)
+            c1.drawText("Tap All Tools for Organize, Merge, Split, Watermark, Page Numbers & Export.", 48f, 260f, bodyPaint)
+            doc.finishPage(p1)
+            FileOutputStream(outputFile).use { fos -> doc.writeTo(fos) }
+        } finally {
+            doc.close()
         }
     }
 
@@ -119,8 +86,12 @@ object PdfEngine {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { renderer ->
                 renderer.openPage(pageIndex).use { page ->
-                    val w = (page.width * scale).toInt().coerceAtLeast(64)
-                    val h = (page.height * scale).toInt().coerceAtLeast(64)
+                      val maxDim = if (scale > 1.0f) 1440 else 320
+                    val rawW = (page.width * scale).toInt().coerceAtLeast(64)
+                    val rawH = (page.height * scale).toInt().coerceAtLeast(64)
+                    val ratio = minOf(1f, maxDim.toFloat() / maxOf(rawW, rawH))
+                    val w = (rawW * ratio).toInt().coerceAtLeast(64)
+                    val h = (rawH * ratio).toInt().coerceAtLeast(64)
                     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     Canvas(bmp).drawColor(Color.WHITE)
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
