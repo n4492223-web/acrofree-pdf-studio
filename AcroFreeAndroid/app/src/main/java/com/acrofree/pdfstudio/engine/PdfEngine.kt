@@ -98,7 +98,7 @@ object PdfEngine {
         b: Int,
         text: String
     ) {
-        val safe = text.replace(Regex("[^\x20-\x7E]"), " ")
+        val safe = text.map { if (it.code in 32..126) it else ' ' }.joinToString("")
         cs.beginText()
         cs.setFont(font, size)
         cs.setNonStrokingColor(r, g, b)
@@ -176,7 +176,7 @@ object PdfEngine {
                 if (found == -1) break
                 val start = (found - 24).coerceAtLeast(0)
                 val end = (found + q.length + 36).coerceAtMost(text.length)
-                matches.add(SearchMatch(idx, text.substring(start, end).replace("\s+".toRegex(), " ")))
+                matches.add(SearchMatch(idx, text.substring(start, end).replace('\n', ' ').replace('\r', ' ')))
                 pos = found + q.length
             }
         }
@@ -221,7 +221,7 @@ object PdfEngine {
                         cs.setFont(PDType1Font.HELVETICA_BOLD, watermark.fontSize)
                         cs.setNonStrokingColor(r, g, b)
                         cs.setTextMatrix(PdfMatrix.getRotateInstance(Math.toRadians(38.0), width * 0.22f, height * 0.36f))
-                        cs.showText(watermark.text.replace(Regex("[^\x20-\x7E]"), " "))
+                       cs.showText(watermark.text.map { if (it.code in 32..126) it else ' ' }.joinToString("")) 
                         cs.endText()
                         cs.restoreGraphicsState()
                     }
