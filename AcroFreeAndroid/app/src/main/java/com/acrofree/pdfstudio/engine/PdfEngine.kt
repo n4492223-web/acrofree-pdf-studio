@@ -86,7 +86,7 @@ object PdfEngine {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { renderer ->
                 renderer.openPage(pageIndex).use { page ->
-                      val maxDim = if (scale > 1.0f) 1440 else 320
+                      val maxDim = if (scale > 1.0f) 2400 else 360
                     val rawW = (page.width * scale).toInt().coerceAtLeast(64)
                     val rawH = (page.height * scale).toInt().coerceAtLeast(64)
                     val ratio = minOf(1f, maxDim.toFloat() / maxOf(rawW, rawH))
