@@ -18,9 +18,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Handle opening a PDF directly from Android File Manager, Gmail, or WhatsApp
-        if (intent?.action == Intent.ACTION_VIEW) {
-            intent.data?.let { viewModel.openUri(it) }
+        val incomingUri = if (intent?.action == Intent.ACTION_VIEW) intent.data else null
+        if (incomingUri != null) {
+            viewModel.openUri(incomingUri)
+        } else {
+            viewModel.loadSampleIfEmpty()
         }
 
         setContent {
@@ -56,6 +58,13 @@ class MainActivity : ComponentActivity() {
                     onExportPngClick = { exportPngLauncher.launch(state.fileName.removeSuffix(".pdf") + "_page_${state.currentPage + 1}.png") }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) {
+            intent.data?.let { viewModel.openUri(it) }
         }
     }
 }
