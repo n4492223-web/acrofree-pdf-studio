@@ -38,36 +38,62 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     private val redoStack = ArrayDeque<List<PdfAnnotation>>()
     private var tts: TextToSpeech? = null
 
+    private var hasLoadedAny = false
+
     init {
-        tts = TextToSpeech(application) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale.getDefault()
+        runCatching {
+            tts = TextToSpeech(application) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    runCatching { tts?.language = Locale.getDefault() }
+                }
             }
         }
-        loadSampleDocument()
+    }
+
+    fun loadSampleIfEmpty() {
+        if (!hasLoadedAny) loadSampleDocument()
     }
 
     fun loadSampleDocument() {
+        hasLoadedAny = true
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            withContext(Dispatchers.IO) {
-                PdfEngine.createSamplePdf(workingFile)
+            try {
+                withContext(Dispatchers.IO) {
+                    PdfEngine.createSamplePdf(workingFile)
+                }
+                openWorkingFile("AcroFree_Welcome_Guide.pdf", resetState = true)
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(isLoading = false) }
+                showStatus("Failed to load sample: ${t.message ?: "Unknown error"}")
             }
-            openWorkingFile("AcroFree_Welcome_Guide.pdf", resetState = true)
         }
     }
 
     fun openUri(uri: Uri) {
+        hasLoadedAny = true
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val name = resolveFileName(uri) ?: "Document.pdf"
-            withContext(Dispatchers.IO) {
-                getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(workingFile).use { output -> input.copyTo(output) }
+            try {
+                val name = resolveFileName(uri) ?: "Document.pdf"
+                withContext(Dispatchers.IO) {
+                    val tempFile = File(getApplication<Application>().cacheDir, "incoming_temp.pdf")
+                    val copied = getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+                        true
+                    } ?: false
+                    if (!copied || tempFile.length() == 0L) {
+                        error("Unable to read selected PDF")
+                    }
+                    tempFile.copyTo(workingFile, overwrite = true)
+                    tempFile.delete()
                 }
+                openWorkingFile(name, resetState = true)
+                showStatus("Opened $name")
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(isLoading = false) }
+                showStatus("Failed to open PDF: ${t.message ?: "Unknown error"}")
             }
-            openWorkingFile(name, resetState = true)
-            showStatus("Opened $name")
         }
     }
 
@@ -102,18 +128,23 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun renderAllBitmaps() {
         viewModelScope.launch(Dispatchers.IO) {
-            val count = _uiState.value.pageCount
-            val rotations = _uiState.value.pageRotations
-            for (i in 0 until count) {
-                val rot = rotations[i] ?: 0
-                val bmp = PdfEngine.renderPageBitmap(workingFile, i, scale = 2.0f, extraRotation = rot)
-                val thumb = PdfEngine.renderPageBitmap(workingFile, i, scale = 0.35f, extraRotation = rot)
-                _uiState.update { s ->
-                    s.copy(
-                        renderedPages = s.renderedPages + (i to bmp),
-                        thumbnails = s.thumbnails + (i to thumb)
-                    )
+            try {
+                val count = _uiState.value.pageCount
+                val rotations = _uiState.value.pageRotations
+                val eagerLimit = minOf(count, 25)
+                for (i in 0 until count) {
+                    val rot = rotations[i] ?: 0
+                    val bmp = if (i < eagerLimit) PdfEngine.renderPageBitmap(workingFile, i, scale = 1.6f, extraRotation = rot) else null
+                    val thumb = PdfEngine.renderPageBitmap(workingFile, i, scale = 0.35f, extraRotation = rot)
+                    _uiState.update { s ->
+                        s.copy(
+                            renderedPages = if (bmp != null) s.renderedPages + (i to bmp) else s.renderedPages,
+                            thumbnails = s.thumbnails + (i to thumb)
+                        )
+                    }
                 }
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(statusMessage = "Render error: ${t.message ?: "Unknown"}") }
             }
         }
     }
