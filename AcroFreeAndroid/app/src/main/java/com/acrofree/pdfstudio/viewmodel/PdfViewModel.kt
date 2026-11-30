@@ -309,10 +309,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     fun extractAllTextAsync(onResult: (String) -> Unit) {
         viewModelScope.launch {
             val pages = withContext(Dispatchers.IO) { PdfEngine.extractAllText(workingFile) }
-            val combined = pages.mapIndexed { idx, s -> "--- PAGE ${idx + 1} ---
-$s" }.joinToString("
-
-")
+            val combined = pages.mapIndexed { idx, s -> "--- PAGE ${idx + 1} ---\n$s" }.joinToString("\n\n")
             onResult(combined)
         }
     }
