@@ -89,40 +89,40 @@ fun AllToolsBottomSheet(
                     Text("100% FREE", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                 }
             }
-            ToolSheetRow(Icons.Default.Shield, if (isInMeMode) "BOSS Mode Vault & Customizer" else "Enter BOSS Mode (Private Vault)", "Separate PIN, Hidden PDFs & Samsung-style UI", onOpenMeMode)
-            ToolSheetRow(Icons.Default.CameraAlt, "Photo / Camera to PDF", "Enhanced Scan or AI Editable Font + Review Mode", onPhotoToPdf)
-            ToolSheetRow(Icons.Default.Lock, "Edit & Save PIN Lock (${if (isEditLockEnabled) "ON" else "OFF"})", "4-Digit PIN & Biometric protection for edits", onSecurityLock)
-            ToolSheetRow(Icons.Default.Translate, "Translate & Read PDF", "Read directly in Hindi, English, Urdu, Bengali, Marathi, French, Telugu & Tamil", onTranslatePdf)
-            ToolSheetRow(Icons.Default.AutoAwesome, "AI Mode: ${if (isOnlineAiEnabled) "Online Gemini" else "Built-in Offline"}", "Toggle Internet Gemini AI for enhanced redrafting", onOnlineAiSettings)
+            ToolSheetRow(Icons.Default.Shield, if (isInMeMode) "BOSS Mode Vault & Customizer" else "Enter BOSS Mode (Private Vault)", "Separate PIN, Hidden PDFs & Samsung-style UI", onOpenMeMode, Color(0xFF6366F1))
+            ToolSheetRow(Icons.Default.CameraAlt, "Photo / Camera to PDF", "Enhanced Scan or AI Editable Font + Review Mode", onPhotoToPdf, Color(0xFF06B6D4))
+            ToolSheetRow(Icons.Default.Lock, "Edit & Save PIN Lock (${if (isEditLockEnabled) "ON" else "OFF"})", "4-Digit PIN & Biometric protection for edits", onSecurityLock, Color(0xFFF59E0B))
+            ToolSheetRow(Icons.Default.Translate, "Translate & Read PDF", "Read directly in Hindi, English, Urdu, Bengali, Marathi, French, Telugu & Tamil", onTranslatePdf), Color(0xFF10B981)
+            ToolSheetRow(Icons.Default.AutoAwesome, "AI Mode: ${if (isOnlineAiEnabled) "Online Gemini" else "Built-in Offline"}", "Toggle Internet Gemini AI for enhanced redrafting", onOnlineAiSettings, Color(0xFF8B5CF6))
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            ToolSheetRow(Icons.Default.GridView, "Organize Pages", "Reorder, rotate, duplicate, delete, insert blank", onOrganize)
-            ToolSheetRow(Icons.Default.CallMerge, "Combine / Merge PDFs", "Join multiple PDF files into one document", onMerge)
-            ToolSheetRow(Icons.Default.ContentCut, "Split / Extract Pages", "Save selected page ranges to a new PDF", onSplit)
+            ToolSheetRow(Icons.Default.GridView, "Organize Pages", "Reorder, rotate, duplicate, delete, insert blank", onOrganize, Color(0xFF0EA5E9))
+            ToolSheetRow(Icons.Default.CallMerge, "Combine / Merge PDFs", "Join multiple PDF files into one document", onMerge), Color(0xFF14B8A6)
+            ToolSheetRow(Icons.Default.ContentCut, "Split / Extract Pages", "Save selected page ranges to a new PDF", onSplit, Color(0xFFF43F5E))
             if (isEditMode) {
-                ToolSheetRow(Icons.Default.Draw, "Fill & Sign (Draw or Photo)", "Draw signature or upload clean photo", onSign)
-                ToolSheetRow(Icons.Default.Verified, "Add Stamp", "Approved, Confidential, Draft, Reviewed, Paid", onStamp)
+                ToolSheetRow(Icons.Default.Draw, "Fill & Sign (Draw or Photo)", "Draw signature or upload clean photo", onSign, Color(0xFFE1251B))
+                ToolSheetRow(Icons.Default.Verified, "Add Stamp", "Approved, Confidential, Draft, Reviewed, Paid", onStamp, Color(0xFF22C55E))
             }
-            ToolSheetRow(Icons.Default.Compress, "Compress PDF Size", "Low / Medium / High size reduction", onCompressPdf)
-            ToolSheetRow(Icons.Default.VpnKey, "Password-Protect PDF", "Encrypt & export PDF with a password", onProtectPdf)
-            ToolSheetRow(Icons.Default.VerifiedUser, "Save Flattened (Non-Editable) PDF", "Permanently lock annotations & signatures for legal sharing", onFlattenPdf)
-            ToolSheetRow(Icons.Default.Assignment, if (hasFormFields) "Fill Interactive PDF Form (Detected)" else "Fill Interactive PDF Form", "Fill native PDF text inputs & checkboxes directly", onFillForm)
-            ToolSheetRow(Icons.Default.QrCodeScanner, "QR & Barcode Scanner", "Scan QR or barcode from camera/gallery offline", onQrScanner)
-            ToolSheetRow(Icons.Default.WaterDrop, "Add Watermark", "Apply diagonal watermark to all pages", onWatermark)
-            ToolSheetRow(Icons.Default.FormatListNumbered, "Header, Footer & Page Numbers", "Auto-number every page", onHeaderFooter)
-            ToolSheetRow(Icons.Default.Description, "Extract All Text", "Read, copy, or export plain text", onExtractText)
-            ToolSheetRow(Icons.Default.Image, "Export Current Page as PNG", "Save high-resolution page image", onExportPng)
-            ToolSheetRow(Icons.Default.Info, "Document Properties", "View and edit PDF metadata", onProperties)
+            ToolSheetRow(Icons.Default.Compress, "Compress PDF Size", "Low / Medium / High size reduction", onCompressPdf, Color(0xFFF97316))
+            ToolSheetRow(Icons.Default.VpnKey, "Password-Protect PDF", "Encrypt & export PDF with a password", onProtectPdf, Color(0xFFEF4444))
+            ToolSheetRow(Icons.Default.VerifiedUser, "Save Flattened (Non-Editable) PDF", "Permanently lock annotations & signatures for legal sharing", onFlattenPdf, Color(0xFF059669))
+            ToolSheetRow(Icons.Default.Assignment, if (hasFormFields) "Fill Interactive PDF Form (Detected)" else "Fill Interactive PDF Form", "Fill native PDF text inputs & checkboxes directly", onFillForm, Color(0xFF3B82F6))
+            ToolSheetRow(Icons.Default.QrCodeScanner, "QR & Barcode Scanner", "Scan QR or barcode from camera/gallery offline", onQrScanner, Color(0xFFA855F7))
+            ToolSheetRow(Icons.Default.WaterDrop, "Add Watermark", "Apply diagonal watermark to all pages", onWatermark, Color(0xFF06B6D4))
+            ToolSheetRow(Icons.Default.FormatListNumbered, "Header, Footer & Page Numbers", "Auto-number every page", onHeaderFooter, Color(0xFF6366F1))
+            ToolSheetRow(Icons.Default.Description, "Extract All Text", "Read, copy, or export plain text", onExtractText, Color(0xFF64748B))
+            ToolSheetRow(Icons.Default.Image, "Export Current Page as PNG", "Save high-resolution page image", onExportPng, Color(0xFFEC4899))
+            ToolSheetRow(Icons.Default.Info, "Document Properties", "View and edit PDF metadata", onProperties, Color(0xFF3B82F6))
             Spacer(Modifier.height(24.dp))
         }
     }
 }
 
 @Composable
-private fun ToolSheetRow(
+fun ToolSheetRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit, badgeColor: Color = AcroRed
 ) {
     Row(
         modifier = Modifier
@@ -133,7 +133,7 @@ private fun ToolSheetRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Icon(icon, contentDescription = title, tint = AcroRed, modifier = Modifier.size(22.dp))
+        Surface(color = badgeColor.copy(alpha = 0.16f), shape = RoundedCornerShape(10.dp), modifier = Modifier.size(38.dp)) { Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { Icon(icon, contentDescription = title, tint = badgeColor, modifier = Modifier.size(21.dp)) } }
         Column {
             Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
