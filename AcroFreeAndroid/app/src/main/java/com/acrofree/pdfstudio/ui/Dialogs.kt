@@ -92,11 +92,11 @@ fun AllToolsBottomSheet(
             ToolSheetRow(Icons.Default.Shield, if (isInMeMode) "BOSS Mode Vault & Customizer" else "Enter BOSS Mode (Private Vault)", "Separate PIN, Hidden PDFs & Samsung-style UI", onOpenMeMode, Color(0xFF6366F1))
             ToolSheetRow(Icons.Default.CameraAlt, "Photo / Camera to PDF", "Enhanced Scan or AI Editable Font + Review Mode", onPhotoToPdf, Color(0xFF06B6D4))
             ToolSheetRow(Icons.Default.Lock, "Edit & Save PIN Lock (${if (isEditLockEnabled) "ON" else "OFF"})", "4-Digit PIN & Biometric protection for edits", onSecurityLock, Color(0xFFF59E0B))
-            ToolSheetRow(Icons.Default.Translate, "Translate & Read PDF", "Read directly in Hindi, English, Urdu, Bengali, Marathi, French, Telugu & Tamil", onTranslatePdf), Color(0xFF10B981)
+            ToolSheetRow(Icons.Default.Translate, "Translate & Read PDF", "Read directly in Hindi, English, Urdu, Bengali, Marathi, French, Telugu & Tamil", onTranslatePdf, Color(0xFF10B981))
             ToolSheetRow(Icons.Default.AutoAwesome, "AI Mode: ${if (isOnlineAiEnabled) "Online Gemini" else "Built-in Offline"}", "Toggle Internet Gemini AI for enhanced redrafting", onOnlineAiSettings, Color(0xFF8B5CF6))
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             ToolSheetRow(Icons.Default.GridView, "Organize Pages", "Reorder, rotate, duplicate, delete, insert blank", onOrganize, Color(0xFF0EA5E9))
-            ToolSheetRow(Icons.Default.CallMerge, "Combine / Merge PDFs", "Join multiple PDF files into one document", onMerge), Color(0xFF14B8A6)
+            ToolSheetRow(Icons.Default.CallMerge, "Combine / Merge PDFs", "Join multiple PDF files into one document", onMerge, Color(0xFF14B8A6))
             ToolSheetRow(Icons.Default.ContentCut, "Split / Extract Pages", "Save selected page ranges to a new PDF", onSplit, Color(0xFFF43F5E))
             if (isEditMode) {
                 ToolSheetRow(Icons.Default.Draw, "Fill & Sign (Draw or Photo)", "Draw signature or upload clean photo", onSign, Color(0xFFE1251B))
