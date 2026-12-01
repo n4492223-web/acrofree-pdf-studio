@@ -26,7 +26,7 @@ class MainActivity : FragmentActivity() {
     private val viewModel: PdfViewModel by viewModels()
     private var screenOffReceiver: BroadcastReceiver? = null
     private var screenshotCallback: Any? = null
-
+private var suppressAutoLockForPicker = false
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -42,7 +42,7 @@ class MainActivity : FragmentActivity() {
 
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStop(owner: LifecycleOwner) {
-                viewModel.lockMeModeNow()
+                if (!suppressAutoLockForPicker) viewModel.lockMeModeNow()
             }
         })
 
@@ -73,7 +73,7 @@ class MainActivity : FragmentActivity() {
             val sigPhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { viewModel.processSignaturePhotoUri(it, pendingSigInkArgb) } }
             val galleryScanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> uris.forEach { viewModel.addPhotoDraftFromUri(it) } }
             val cameraScanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) pendingCameraUri?.let { viewModel.addPhotoDraftFromUri(it) } }
-            val vaultImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.importPdfToVault(it) } }
+            val vaultImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> suppressAutoLockForPicker = false; uri?.let { viewModel.importPdfToVault(it) } }
 
             AcroFreeTheme(darkTheme = state.meConfig.isDarkUi) {
                 AcroFreeScreen(
@@ -92,7 +92,7 @@ class MainActivity : FragmentActivity() {
                         pendingCameraUri = uri
                         cameraScanLauncher.launch(uri)
                     },
-                    onImportToVaultClick = { vaultImportLauncher.launch(arrayOf("application/pdf")) }
+                    onImportToVaultClick = { suppressAutoLockForPicker = true; vaultImportLauncher.launch(arrayOf("application/pdf")) }
                 )
             }
         }
