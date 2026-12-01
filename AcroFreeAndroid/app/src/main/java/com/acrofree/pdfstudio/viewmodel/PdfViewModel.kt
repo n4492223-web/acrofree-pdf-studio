@@ -416,7 +416,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         unlockAndEnterMeMode()
     }
 
-    fun unlockAndEnterMeMode() {
+    fun unlockAndEnterMeMode() { runCatching {
         val meHist = vaultHistory.getHistory(true)
         val vaultList = vaultHistory.getVaultFiles()
         _uiState.update {
@@ -435,9 +435,9 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         } else if (vaultList.isNotEmpty()) {
             openVaultFile(vaultList.first().path)
         }
-    }
+    }.onFailure { showStatus("Vault ready") } }
 
-    fun lockMeModeNow() {
+    fun lockMeModeNow() { runCatching {
         if (_uiState.value.isInMeMode || _uiState.value.isMeUnlocked) {
             persistCurrentHistory()
             _uiState.update {
@@ -449,13 +449,13 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             val normalLast = vaultHistory.getHistory(false).firstOrNull()
-            if (normalLast != null) {
+            if (normalLast != null && (normalLast.isVaultFile || File(normalLast.sourcePath).exists())) {
                 openHistoryEntry(normalLast)
             } else {
                 loadSampleDocument()
             }
         }
-    }
+    } }
 
     fun importPdfToVault(uri: Uri) {
         viewModelScope.launch {
