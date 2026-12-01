@@ -429,12 +429,6 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 statusMessage = "BOSS Mode Vault unlocked"
             )
         }
-        val lastPrivate = meHist.firstOrNull()
-        if (lastPrivate != null) {
-            openHistoryEntry(lastPrivate)
-        } else if (vaultList.isNotEmpty()) {
-            openVaultFile(vaultList.first().path)
-        }
     }.onFailure { showStatus("Vault ready") } }
 
     fun lockMeModeNow() { runCatching {
@@ -1111,30 +1105,27 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     fun applyHeaderFooter(config: HeaderFooterConfig?) = _uiState.update { it.copy(headerFooter = config, statusMessage = if (config != null) "Header & page numbers applied" else "Cleared") }
     fun updateMetadata(meta: PdfMetadata) = _uiState.update { it.copy(metadata = meta, statusMessage = "Metadata updated") }
 
-    fun search(query: String) {
+    fun search(query: String) { if (query.isBlank()) { clearSearch(); return }; val trimmed = query.trim()
         viewModelScope.launch {
             try {
-                val matches = withContext(Dispatchers.IO) { PdfEngine.searchText(workingFile, query) }
+                val matches = withContext(Dispatchers.IO) { PdfEngine.searchText(workingFile, trimmed) }
                 _uiState.update {
                     it.copy(
-                        searchQuery = query,
+                        searchQuery = trimmed,
                         searchMatches = matches,
                         currentSearchIndex = if (matches.isNotEmpty()) 0 else -1,
-                        currentPage = matches.firstOrNull()?.pageIndex ?: it.currentPage,
                         statusMessage = if (matches.isEmpty()) "No matches found" else "Found ${matches.size} match(es)"
                     )
-                }
+                }; matches.firstOrNull()?.let { setCurrentPage(it.pageIndex) }
             } catch (t: Throwable) { showStatus("Search failed: ${t.message ?: "Error"}") }
         }
     }
 
     fun stepSearch(delta: Int) {
         val matches = _uiState.value.searchMatches
-        if (matches.isEmpty()) return
-        val next = (_uiState.value.currentSearchIndex + delta + matches.size) % matches.size
-        _uiState.update { it.copy(currentSearchIndex = next, currentPage = matches[next].pageIndex) }
+        if (matches.isEmpty()) return; val cur = _uiState.value.currentSearchIndex.coerceAtLeast(0); val next = (cur + delta + matches.size) % matches.size; _uiState.update { it.copy(currentSearchIndex = next) }; setCurrentPage(matches[next].pageIndex) 
     }
-
+    fun jumpToSearchMatch(index: Int) { val matches = _uiState.value.searchMatches; if (index !in matches.indices) return; _uiState.update { it.copy(currentSearchIndex = index) }; setCurrentPage(matches[index].pageIndex) }    fun clearSearch() { _uiState.update { it.copy(searchQuery = "", searchMatches = emptyList(), currentSearchIndex = -1) } }
     fun speakText(text: String) {
         if (text.isBlank()) return
         runCatching {
