@@ -155,14 +155,6 @@ fun AcroFreeScreen(
     fun requestEnterEditMode() {
         if (!state.isEditLockEnabled) {
             viewModel.enterEditMode()
-        } else if (viewModel.lockManager.canUseBiometrics(context)) {
-            viewModel.lockManager.promptBiometric(
-                activity = activity,
-                title = "Unlock Edit Mode",
-                subtitle = "Authenticate to modify this PDF",
-                onSuccess = { viewModel.enterEditMode() },
-                onError = { pinError = null; pinDialogMode = "edit_unlock" }
-            )
         } else {
             pinError = null
             pinDialogMode = "edit_unlock"
@@ -172,14 +164,6 @@ fun AcroFreeScreen(
     fun requestSavePdf() {
         if (!state.isEditLockEnabled) {
             onSavePdfClick()
-        } else if (viewModel.lockManager.canUseBiometrics(context)) {
-            viewModel.lockManager.promptBiometric(
-                activity = activity,
-                title = "Confirm Save Changes",
-                subtitle = "Authenticate to save your edited PDF",
-                onSuccess = { onSavePdfClick() },
-                onError = { pinError = null; pinDialogMode = "save_unlock" }
-            )
         } else {
             pinError = null
             pinDialogMode = "save_unlock"
@@ -194,14 +178,6 @@ fun AcroFreeScreen(
         if (!state.hasVaultPinConfigured) {
             pinError = null
             pinDialogMode = "vault_setup"
-        } else if (viewModel.lockManager.canUseBiometrics(context)) {
-            viewModel.lockManager.promptBiometric(
-                activity = activity,
-                title = "Unlock BOSS Mode Vault",
-                subtitle = "Enter your Private Parallel Space",
-                onSuccess = { viewModel.unlockAndEnterMeMode(); showMeVaultDialog = true },
-                onError = { pinError = null; pinDialogMode = "vault_unlock" }
-            )
         } else {
             pinError = null
             pinDialogMode = "vault_unlock"
@@ -219,7 +195,7 @@ fun AcroFreeScreen(
                     onJumpToPage = { idx -> viewModel.setCurrentPage(idx); scope.launch { drawerState.close() } },
                     onAddBookmark = { viewModel.addBookmark("Page ${state.currentPage + 1}") },
                     onDeleteAnnot = { viewModel.deleteAnnotation(it) },
-                    onOpenHistory = { h -> viewModel.openHistoryEntry(h); scope.launch { drawerState.close() } }
+                    onOpenHistory = { h -> viewModel.openHistoryEntry(h); scope.launch { drawerState.close() } }, onCloseDrawer = { scope.launch { drawerState.close() } }, onBossMode = { requestEnterMeMode() }, onPhotoToPdf = { showPhotoToPdfDialog = true }, onTranslatePdf = { showTranslateDialog = true }, onEditLock = { if (state.isEditLockEnabled) viewModel.disableEditLock() else { pinError = null; pinDialogMode = "edit_setup" } }, onAiMode = { showOnlineAiDialog = true }, onOrganizePages = { showOrganizeDialog = true }, onMerge = onMergePdfsClick, onSplit = { showSplitDialog = true }, onCompress = { showCompressDialog = true }, onProtect = { showProtectDialog = true }, onFlatten = onFlattenPdfClick, onFillForm = { showFormFillerDialog = true }, onQrScanner = { showQrDialog = true }, onWatermark = { showWatermarkDialog = true }, onHeaderFooter = { showHeaderFooterDialog = true }, onExtractText = { viewModel.extractAllTextAsync { extractedText = it } }, onExportPng = onExportPngClick, onProperties = { showPropertiesDialog = true }, onReadingComfort = { showComfortDialog = true }, onSetBasicMode = { basic -> viewModel.updateMeConfig(state.meConfig.copy(isBasicMode = basic)) }
                 )
             }
         }
@@ -315,8 +291,9 @@ fun AcroFreeScreen(
                             },
                             actions = {
                                 IconButton(onClick = { showShareDialog = true }) {
-                                    Icon(Icons.Default.Share, "Share")
+                                    Icon(Icons.Default.Share, "Share", tint = Color(0xFF38BDF8))
                                 }
+                                if (!state.meConfig.isBasicMode) {
                                 IconButton(onClick = { viewModel.toggleLiquidMode() }) {
                                     Icon(Icons.Default.WaterDrop, "Liquid Mode", tint = if (state.isLiquidMode) Color(0xFF22D3EE) else LocalContentColor.current)
                                 }
@@ -338,6 +315,7 @@ fun AcroFreeScreen(
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
                                     )
+                                }
                                 }
                                 Button(
                                     colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
@@ -436,11 +414,13 @@ fun AcroFreeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                IconButton(onClick = onOpenPdfClick, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.FolderOpen, "Open", modifier = Modifier.size(18.dp)) }
-                                IconButton(onClick = { showSearchBar = !showSearchBar }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Search, "Search", modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = onOpenPdfClick, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.FolderOpen, "Open", modifier = Modifier.size(18.dp), tint = Color(0xFF38BDF8)) }
+                                IconButton(onClick = { showSearchBar = !showSearchBar }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Search, "Search", modifier = Modifier.size(18.dp), tint = Color(0xFFFBBF24)) }
+                                IconButton(onClick = { viewModel.cycleReadingTheme() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Visibility, "Theme", modifier = Modifier.size(18.dp), tint = Color(0xFFA78BFA)) }
+                                IconButton(onClick = { showJumpPageDialog = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.MenuBook, "Jump to Page", modifier = Modifier.size(18.dp), tint = Color(0xFF34D399)) }
+                                if (!state.meConfig.isBasicMode) {
                                 IconButton(onClick = { showTranslateDialog = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Translate, "Translate PDF", tint = if (state.isTranslateReaderMode) Color(0xFF34D399) else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
                                 IconButton(onClick = { viewModel.toggleReadAloud() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.VolumeUp, "Speak", tint = if (state.isSpeaking) AcroRed else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
-                                IconButton(onClick = { viewModel.cycleReadingTheme() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Visibility, "Theme", modifier = Modifier.size(18.dp)) }
                                 IconButton(onClick = { viewModel.toggleImmersiveMode() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Fullscreen, "Immersive Mode", modifier = Modifier.size(18.dp)) }
                                 IconButton(onClick = { viewModel.cycleViewMode() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.AutoStories, "View Mode (Scroll / 2-Page / Single)", tint = if (state.viewMode == ViewMode.TWO_PAGE_SPREAD) AcroRed else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
                                 IconButton(onClick = { showComfortDialog = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Brightness6, "Brightness & Comfort", tint = if (state.blueLightFilter > 0.01f) Color(0xFFF59E0B) else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
@@ -462,9 +442,8 @@ fun AcroFreeScreen(
                                     onClick = { viewModel.toggleSmartCaptureSuggestions() },
                                     label = { Text(if (state.meConfig.showVirtualOutlines) "Hints: ON" else "Hints: OFF", fontSize = 10.sp) }
                                 )
-                                Button(colors = ButtonDefaults.buttonColors(containerColor = accentColor), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp), onClick = { showToolsSheet = true }) {
-                                    Text("All Tools", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
+                                Surface(shape = RoundedCornerShape(12.dp), color = if (state.meConfig.isBasicMode) Color(0xFF334155) else accentColor.copy(alpha = 0.2f), modifier = Modifier.clickable { viewModel.updateMeConfig(state.meConfig.copy(isBasicMode = !state.meConfig.isBasicMode)) }) { Text(if (state.meConfig.isBasicMode) "Basic" else "Pro", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (state.meConfig.isBasicMode) Color.White else accentColor, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
                             }
                         }
                     }
@@ -1341,68 +1320,11 @@ private fun PdfPageCard(
         }
     }
 }
-
 @Composable
-private fun DrawerSidebarContent(
-    state: PdfUiState,
-    onJumpToPage: (Int) -> Unit,
-    onAddBookmark: () -> Unit,
-    onDeleteAnnot: (String) -> Unit,
-    onOpenHistory: (HistoryEntry) -> Unit
-) {
-    var selectedTab by remember { mutableStateOf(0) }
-    val hist = if (state.isInMeMode) state.meHistory else state.normalHistory
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        Text(if (state.isInMeMode) "BOSS Mode Navigation" else "Navigation & History", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 8.dp))
-        TabRow(selectedTabIndex = selectedTab) {
-            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Pages", fontSize = 11.sp) })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("History", fontSize = 11.sp) })
-            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Marks", fontSize = 11.sp) })
-            Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Notes", fontSize = 11.sp) })
-        }
-        Spacer(Modifier.height(10.dp))
-        when (selectedTab) {
-            0 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(state.pageCount) { idx ->
-                    val bmp = state.thumbnails[idx]
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(if (idx == state.currentPage) 2.dp else 1.dp, if (idx == state.currentPage) AcroRed else Color.Gray.copy(alpha = 0.3f), RoundedCornerShape(8.dp)).clickable { onJumpToPage(idx) }.padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (bmp != null) Image(bitmap = bmp.asImageBitmap(), contentDescription = "Thumb ${idx + 1}", modifier = Modifier.size(48.dp, 64.dp))
-                        Text("Page ${idx + 1}", fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
-            1 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(hist.size) { i ->
-                    val h = hist[i]
-                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.Gray.copy(alpha = 0.12f)).clickable { onOpenHistory(h) }.padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(h.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        Text("p.${h.lastPage + 1}", fontSize = 11.sp, color = AcroRed, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            2 -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = onAddBookmark, modifier = Modifier.fillMaxWidth()) { Text("Bookmark Page ${state.currentPage + 1}") }
-                state.bookmarks.forEach { b ->
-                    Row(modifier = Modifier.fillMaxWidth().clickable { onJumpToPage(b.pageIndex) }.padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(b.title, fontSize = 13.sp); Text("p.${b.pageIndex + 1}", fontSize = 11.sp, color = Color.Gray)
-                    }
-                }
-            }
-            3 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(state.annotations.size) { i ->
-                    val a = state.annotations[i]
-                    Row(modifier = Modifier.fillMaxWidth().clickable { onJumpToPage(a.pageIndex) }.padding(6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${a.tool.label} (p.${a.pageIndex + 1})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                            if (a.text.isNotBlank()) Text(a.text, fontSize = 11.sp, maxLines = 1)
-                        }
-                        IconButton(onClick = { onDeleteAnnot(a.id) }) { Icon(Icons.Default.Delete, "Delete", tint = AcroRed, modifier = Modifier.size(18.dp)) }
-                    }
-                }
-            }
-        }
-    }
-}
+private fun DrawerSidebarContent(state: PdfUiState, onJumpToPage: (Int) -> Unit, onAddBookmark: () -> Unit, onDeleteAnnot: (String) -> Unit, onOpenHistory: (HistoryEntry) -> Unit, onCloseDrawer: () -> Unit, onBossMode: () -> Unit, onPhotoToPdf: () -> Unit, onTranslatePdf: () -> Unit, onEditLock: () -> Unit, onAiMode: () -> Unit, onOrganizePages: () -> Unit, onMerge: () -> Unit, onSplit: () -> Unit, onCompress: () -> Unit, onProtect: () -> Unit, onFlatten: () -> Unit, onFillForm: () -> Unit, onQrScanner: () -> Unit, onWatermark: () -> Unit, onHeaderFooter: () -> Unit, onExtractText: () -> Unit, onExportPng: () -> Unit, onProperties: () -> Unit, onReadingComfort: () -> Unit, onSetBasicMode: (Boolean) -> Unit) {
+var selectedTab by remember { mutableStateOf(0) }; val hist = if (state.isInMeMode) state.meHistory else state.normalHistory
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) { Text(if (state.isInMeMode) "BOSS Mode Studio" else "AcroFree Studio", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 8.dp)); TabRow(selectedTabIndex = selectedTab) { Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Tools", fontSize = 11.sp) }); Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Pages", fontSize = 11.sp) }); Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("History", fontSize = 11.sp) }); Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Settings", fontSize = 11.sp) }) }; Spacer(Modifier.height(10.dp)); when (selectedTab) {
+     0 -> Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { ToolSheetRow(icon = Icons.Default.List, title = "Organize Pages", subtitle = "Reorder, rotate & delete pages", badgeColor = Color(0xFF1E88E5), onClick = { onCloseDrawer(); onOrganizePages() }); ToolSheetRow(icon = Icons.Default.Add, title = "Merge PDFs", subtitle = "Combine multiple PDF files", badgeColor = Color(0xFF43A047), onClick = { onCloseDrawer(); onMerge() }); ToolSheetRow(icon = Icons.Default.Menu, title = "Split PDF", subtitle = "Extract page ranges", badgeColor = Color(0xFFFB8C00), onClick = { onCloseDrawer(); onSplit() }); ToolSheetRow(icon = Icons.Default.Refresh, title = "Compress PDF", subtitle = "Reduce file size", badgeColor = Color(0xFF8E24AA), onClick = { onCloseDrawer(); onCompress() }); ToolSheetRow(icon = Icons.Default.Lock, title = "Protect PDF", subtitle = "Add password encryption", badgeColor = Color(0xFFE53935), onClick = { onCloseDrawer(); onProtect() }); ToolSheetRow(icon = Icons.Default.CheckCircle, title = "Flatten PDF", subtitle = "Bake annotations permanently", badgeColor = Color(0xFF00ACC1), onClick = { onCloseDrawer(); onFlatten() }); ToolSheetRow(icon = Icons.Default.Edit, title = "Fill Form", subtitle = "Complete PDF form fields", badgeColor = Color(0xFF3949AB), onClick = { onCloseDrawer(); onFillForm() }); ToolSheetRow(icon = Icons.Default.Search, title = "QR Scanner", subtitle = "Scan QR & barcodes", badgeColor = Color(0xFFD81B60), onClick = { onCloseDrawer(); onQrScanner() }); ToolSheetRow(icon = Icons.Default.Create, title = "Watermark", subtitle = "Add custom watermark", badgeColor = Color(0xFF00897B), onClick = { onCloseDrawer(); onWatermark() }); ToolSheetRow(icon = Icons.Default.DateRange, title = "Header & Footer", subtitle = "Add page numbers & headers", badgeColor = Color(0xFFF4511E), onClick = { onCloseDrawer(); onHeaderFooter() }); ToolSheetRow(icon = Icons.Default.Send, title = "Extract Text", subtitle = "Copy all text from PDF", badgeColor = Color(0xFF7CB342), onClick = { onCloseDrawer(); onExtractText() }); ToolSheetRow(icon = Icons.Default.Share, title = "Export as PNG", subtitle = "Save pages as images", badgeColor = Color(0xFF5E35B1), onClick = { onCloseDrawer(); onExportPng() }); ToolSheetRow(icon = Icons.Default.Add, title = "Photo to PDF", subtitle = "Convert images to PDF", badgeColor = Color(0xFFFFB300), onClick = { onCloseDrawer(); onPhotoToPdf() }); ToolSheetRow(icon = Icons.Default.Info, title = "Translate PDF", subtitle = "Translate document text", badgeColor = Color(0xFF039BE5), onClick = { onCloseDrawer(); onTranslatePdf() }); ToolSheetRow(icon = Icons.Default.Info, title = "Properties", subtitle = "View document metadata", badgeColor = Color(0xFF6D4C41), onClick = { onCloseDrawer(); onProperties() }); ToolSheetRow(icon = Icons.Default.Lock, title = "Edit Lock", subtitle = "Toggle read-only mode", badgeColor = Color(0xFFC0CA33), onClick = { onCloseDrawer(); onEditLock() }); ToolSheetRow(icon = Icons.Default.Face, title = "BOSS Mode", subtitle = "Switch private workspace", badgeColor = Color(0xFF546E7A), onClick = { onCloseDrawer(); onBossMode() }); ToolSheetRow(icon = Icons.Default.Star, title = "AI Assistant", subtitle = "Ask AI about this PDF", badgeColor = Color(0xFFEC407A), onClick = { onCloseDrawer(); onAiMode() }) }
+     1 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) { items(state.pageCount) { idx -> val bmp = state.thumbnails[idx]; Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(if (idx == state.currentPage) 2.dp else 1.dp, if (idx == state.currentPage) AcroRed else Color.Gray.copy(alpha = 0.3f), RoundedCornerShape(8.dp)).clickable { onJumpToPage(idx) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { if (bmp != null) Image(bitmap = bmp.asImageBitmap(), contentDescription = "Thumb ${idx + 1}", modifier = Modifier.size(48.dp, 64.dp)); Text("Page ${idx + 1}", fontWeight = FontWeight.Medium) } } }
+     2 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { item { Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = onAddBookmark, modifier = Modifier.fillMaxWidth()) { Text("Bookmark Page ${state.currentPage + 1}") } }; if (state.bookmarks.isNotEmpty()) { item { Text("Bookmarks", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }; items(state.bookmarks) { b -> Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.Gray.copy(alpha = 0.08f)).clickable { onJumpToPage(b.pageIndex) }.padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(b.label); Text("P.${b.pageIndex + 1}", color = AcroRed) } } }; if (hist.isNotEmpty()) { item { Text("Recent History", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }; items(hist) { h -> Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.Gray.copy(alpha = 0.08f)).clickable { onOpenHistory(h) }.padding(10.dp)) { Text(h.displayName, fontWeight = FontWeight.Medium, maxLines = 1); Text("Page ${h.lastPageIndex + 1}", fontSize = 11.sp, color = Color.Gray) } } }; if (state.annotations.isNotEmpty()) { item { Text("Annotations", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }; items(state.annotations) { a -> Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.Gray.copy(alpha = 0.08f)).padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("${a.type} (P.${a.pageIndex + 1})", fontSize = 12.sp, modifier = Modifier.weight(1f).clickable { onJumpToPage(a.pageIndex) }); IconButton(onClick = { onDeleteAnnot(a.id) }) { Icon(Icons.Default.Delete, contentDescription = "Del", tint = AcroRed) } } } } }
+     3 -> Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("Workspace Mode", fontWeight = FontWeight.SemiBold, fontSize = 13.sp); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(selected = state.meConfig.isBasicMode, onClick = { onSetBasicMode(true) }, label = { Text("Basic Mode") }); FilterChip(selected = !state.meConfig.isBasicMode, onClick = { onSetBasicMode(false) }, label = { Text("Pro Studio") }) }; Spacer(Modifier.height(4.dp)); ToolSheetRow(icon = Icons.Default.Info, title = "Reading Comfort", subtitle = "Brightness, sepia & night filter", badgeColor = Color(0xFF00897B), onClick = { onCloseDrawer(); onReadingComfort() }); ToolSheetRow(icon = Icons.Default.Lock, title = "Edit Lock", subtitle = "Toggle read-only protection", badgeColor = Color(0xFFE53935), onClick = { onCloseDrawer(); onEditLock() }); ToolSheetRow(icon = Icons.Default.Face, title = "BOSS Mode", subtitle = "Switch private workspace", badgeColor = Color(0xFF3949AB), onClick = { onCloseDrawer(); onBossMode() }); ToolSheetRow(icon = Icons.Default.Star, title = "AI Assistant", subtitle = "Ask AI about this PDF", badgeColor = Color(0xFF8E24AA), onClick = { onCloseDrawer(); onAiMode() }) } } } }
