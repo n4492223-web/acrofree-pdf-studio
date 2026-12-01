@@ -6,6 +6,8 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 class AcroFreeApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        PDFBoxResourceLoader.init(applicationContext)
+        runCatching {
+            PDFBoxResourceLoader.init(applicationContext)
+        }
     }
 }

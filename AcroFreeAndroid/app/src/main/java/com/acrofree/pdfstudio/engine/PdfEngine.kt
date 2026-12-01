@@ -1,6 +1,25 @@
 package com.acrofree.pdfstudio.engine
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Typeface
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import androidx.core.content.FileProvider
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Typeface
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import androidx.core.content.FileProviderFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -15,7 +34,9 @@ import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
 import com.tom_roush.pdfbox.util.Matrix as PdfMatrix
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 
@@ -36,18 +57,53 @@ object PdfEngine {
             val bodyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(55, 62, 74); textSize = 11f
             }
+            val footerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(120, 125, 135); textSize = 9f
+            }
             val fillPaint = android.graphics.Paint()
+            val strokePaint = android.graphics.Paint().apply {
+                style = android.graphics.Paint.Style.STROKE
+                color = Color.rgb(180, 186, 196)
+                strokeWidth = 1.2f
+            }
+
             val p1 = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, 1).create())
             val c1 = p1.canvas
-            fillPaint.color = Color.rgb(30, 34, 42); c1.drawRect(0f, 0f, 612f, 102f, fillPaint)
+            fillPaint.color = Color.rgb(15, 29, 64); c1.drawRect(0f, 0f, 612f, 102f, fillPaint)
             fillPaint.color = Color.rgb(225, 37, 27); c1.drawRect(0f, 102f, 612f, 108f, fillPaint)
             c1.drawText("ACROFREE PDF STUDIO", 48f, 52f, titlePaint)
-            c1.drawText("Free Android PDF Reader, Viewer & Editor - All Pro Tools Unlocked", 48f, 78f, subPaint)
-            c1.drawText("All Features Free Forever (No Subscription)", 48f, 152f, headingPaint)
-            c1.drawText("Tap the folder icon at top-right to open any PDF on your phone.", 48f, 200f, bodyPaint)
-            c1.drawText("Use the toolbar below to Highlight, Draw, Add Text, Redact, Sign & Stamp.", 48f, 230f, bodyPaint)
-            c1.drawText("Tap All Tools for Organize, Merge, Split, Watermark, Page Numbers & Export.", 48f, 260f, bodyPaint)
+            c1.drawText("Free Android PDF Reader, Liquid Mode & Protected Editor", 48f, 78f, subPaint)
+            c1.drawText("Welcome to Safe Reader Mode", 48f, 152f, headingPaint)
+
+            val items = listOf(
+                "1. Safe Reader Mode: Tap words to select & copy text, pinch-to-zoom, or use Liquid Mode.",
+                "2. Liquid Mode: Reflows any PDF into clean mobile text with adjustable A-/A+ font sizes.",
+                "3. Protected Edit Mode: Tap Edit PDF (with optional 4-digit PIN & Biometrics) to unlock edits.",
+                "4. Photo Signature: Upload a photo of your signature on paper to extract clean transparent ink.",
+                "5. Full Markup: Highlight, Underline, Freehand Draw, Text Boxes, Sticky Notes & Redact.",
+                "6. Organize, Merge & Split: Reorder, rotate, delete, combine PDFs, or extract pages.",
+                "7. Watermark, Page Numbers, Text-to-Speech & Native Android Print — 100% Free Forever."
+            )
+            items.forEachIndexed { idx, line ->
+                c1.drawText(line, 48f, 192f + idx * 28f, bodyPaint)
+            }
+            c1.drawText("Page 1 - AcroFree PDF Studio Sample", 48f, 755f, footerPaint)
             doc.finishPage(p1)
+
+            val p2 = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, 2).create())
+            val c2 = p2.canvas
+            c2.drawText("SAMPLE APPROVAL & SIGN-OFF FORM", 48f, 64f, headingPaint)
+            fillPaint.color = Color.rgb(225, 37, 27); c2.drawRect(48f, 74f, 564f, 77f, fillPaint)
+            c2.drawText("Enter Edit Mode to fill fields, place stamps, redact text, or upload your signature photo.", 48f, 104f, bodyPaint)
+            listOf("Full Name:" to 160f, "Department:" to 215f, "Reference ID:" to 270f).forEach { (label, y) ->
+                c2.drawText(label, 48f, y + 18f, bodyPaint)
+                c2.drawRect(180f, y, 564f, y + 28f, strokePaint)
+            }
+            c2.drawText("Signature:", 48f, 360f, bodyPaint)
+            c2.drawRect(48f, 375f, 348f, 465f, strokePaint)
+            c2.drawText("Page 2 - AcroFree PDF Studio Sample", 48f, 755f, footerPaint)
+            doc.finishPage(p2)
+
             FileOutputStream(outputFile).use { fos -> doc.writeTo(fos) }
         } finally {
             doc.close()
@@ -76,9 +132,7 @@ object PdfEngine {
 
     fun getPageCount(file: File): Int {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                return renderer.pageCount
-            }
+            PdfRenderer(pfd).use { renderer -> return renderer.pageCount }
         }
     }
 
@@ -86,10 +140,10 @@ object PdfEngine {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { renderer ->
                 renderer.openPage(pageIndex).use { page ->
-                      val maxDim = if (scale > 1.0f) 2400 else 360
+                    val maxDim = if (scale > 1.0f) 2400 else 360
                     val rawW = (page.width * scale).toInt().coerceAtLeast(64)
                     val rawH = (page.height * scale).toInt().coerceAtLeast(64)
-                    val ratio = minOf(1f, maxDim.toFloat() / maxOf(rawW, rawH))
+                    val ratio = minOf(1f, maxDim.toFloat() / maxOf(rawW, rawH).toFloat())
                     val w = (rawW * ratio).toInt().coerceAtLeast(64)
                     val h = (rawH * ratio).toInt().coerceAtLeast(64)
                     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -103,6 +157,132 @@ object PdfEngine {
                 }
             }
         }
+    }
+
+    /**
+     * Extracts normalized word bounding boxes for tap/drag text selection & copy in Reader Mode.
+     */
+    fun extractWordBoxes(file: File, pageIndex: Int): List<WordBox> {
+        val boxes = mutableListOf<WordBox>()
+        PDDocument.load(file).use { doc ->
+            if (pageIndex !in 0 until doc.numberOfPages) return emptyList()
+            val page = doc.getPage(pageIndex)
+            val pageW = page.mediaBox.width.coerceAtLeast(1f)
+            val pageH = page.mediaBox.height.coerceAtLeast(1f)
+
+            val stripper = object : PDFTextStripper() {
+                override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
+                    if (textPositions.isNullOrEmpty()) return
+                    var wordStart = 0
+                    for (i in 0..textPositions.size) {
+                        val isBreak = i == textPositions.size || textPositions[i].unicode.isBlank()
+                        if (isBreak) {
+                            if (i > wordStart) {
+                                val sub = textPositions.subList(wordStart, i)
+                                val wordStr = sub.joinToString("") { it.unicode }.trim()
+                                if (wordStr.isNotEmpty()) {
+                                    val minX = sub.minOf { it.xDirAdj }
+                                    val maxX = sub.maxOf { it.xDirAdj + it.widthDirAdj }
+                                    val maxH = sub.maxOf { it.heightDir.coerceAtLeast(8f) }
+                                    val baseY = sub.maxOf { it.yDirAdj }
+                                    val topY = (baseY - maxH).coerceAtLeast(0f)
+                                    boxes.add(
+                                        WordBox(
+                                            text = wordStr,
+                                            x = (minX / pageW).coerceIn(0f, 1f),
+                                            y = (topY / pageH).coerceIn(0f, 1f),
+                                            width = ((maxX - minX) / pageW).coerceIn(0.01f, 1f),
+                                            height = ((maxH * 1.25f) / pageH).coerceIn(0.01f, 0.2f)
+                                        )
+                                    )
+                                }
+                            }
+                            wordStart = i + 1
+                        }
+                    }
+                }
+            }
+            stripper.startPage = pageIndex + 1
+            stripper.endPage = pageIndex + 1
+            stripper.getText(doc)
+        }
+        return boxes
+    }
+
+    /**
+     * Converts an uploaded photo of a handwritten signature on paper into a clean,
+     * cropped, transparent-background PNG signature in the chosen ink color.
+     */
+    fun processSignaturePhoto(imageBytes: ByteArray, inkArgb: Int): ByteArray {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, opts)
+        var sample = 1
+        while (opts.outWidth / sample > 900 || opts.outHeight / sample > 900) sample *= 2
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val src = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, decodeOpts)
+            ?: return imageBytes
+
+        val w = src.width
+        val h = src.height
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        src.recycle()
+
+        // Estimate paper brightness using median/mean luminance
+        var lumSum = 0L
+        for (p in pixels) {
+            val lum = (Color.red(p) * 299 + Color.green(p) * 587 + Color.blue(p) * 114) / 1000
+            lumSum += lum
+        }
+        val avgLum = (lumSum / pixels.size.coerceAtLeast(1)).toInt()
+        val threshold = (avgLum - 32).coerceIn(85, 195)
+
+        val inkR = Color.red(inkArgb)
+        val inkG = Color.green(inkArgb)
+        val inkB = Color.blue(inkArgb)
+
+        var minX = w
+        var minY = h
+        var maxX = 0
+        var maxY = 0
+
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val p = pixels[y * w + x]
+                val lum = (Color.red(p) * 299 + Color.green(p) * 587 + Color.blue(p) * 114) / 1000
+                if (lum < threshold) {
+                    val alpha = (((threshold - lum).toFloat() / threshold.coerceAtLeast(1)) * 340f)
+                        .toInt()
+                        .coerceIn(110, 255)
+                    pixels[y * w + x] = Color.argb(alpha, inkR, inkG, inkB)
+                    if (x < minX) minX = x
+                    if (y < minY) minY = y
+                    if (x > maxX) maxX = x
+                    if (y > maxY) maxY = y
+                } else {
+                    pixels[y * w + x] = Color.TRANSPARENT
+                }
+            }
+        }
+
+        val outBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        outBmp.setPixels(pixels, 0, w, 0, 0, w, h)
+
+        val cropped = if (maxX > minX && maxY > minY) {
+            val pad = 12
+            val cx = (minX - pad).coerceAtLeast(0)
+            val cy = (minY - pad).coerceAtLeast(0)
+            val cw = (maxX - minX + pad * 2).coerceAtMost(w - cx)
+            val ch = (maxY - minY + pad * 2).coerceAtMost(h - cy)
+            Bitmap.createBitmap(outBmp, cx, cy, cw, ch).also { outBmp.recycle() }
+        } else {
+            outBmp
+        }
+
+        val baos = ByteArrayOutputStream()
+        cropped.compress(Bitmap.CompressFormat.PNG, 100, baos)
+        cropped.recycle()
+        return baos.toByteArray()
     }
 
     fun readMetadata(file: File): PdfMetadata {
@@ -147,7 +327,9 @@ object PdfEngine {
                 if (found == -1) break
                 val start = (found - 24).coerceAtLeast(0)
                 val end = (found + q.length + 36).coerceAtMost(text.length)
-                matches.add(SearchMatch(idx, text.substring(start, end).replace('\n', ' ').replace('\r', ' ')))
+                matches.add(SearchMatch(idx, text.substring(start, end).replace('
+', ' ').replace('
+', ' ')))
                 pos = found + q.length
             }
         }
@@ -172,15 +354,12 @@ object PdfEngine {
             for (i in 0 until total) {
                 val page = doc.getPage(i)
                 val extraRot = pageRotations[i] ?: 0
-                if (extraRot != 0) {
-                    page.rotation = (page.rotation + extraRot) % 360
-                }
+                if (extraRot != 0) page.rotation = (page.rotation + extraRot) % 360
                 val box = page.mediaBox
                 val width = box.width
                 val height = box.height
 
                 PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
-                    // 1. Watermark
                     if (watermark != null && watermark.text.isNotBlank()) {
                         cs.saveGraphicsState()
                         val gs = PDExtendedGraphicsState().apply { nonStrokingAlphaConstant = watermark.opacity }
@@ -192,12 +371,11 @@ object PdfEngine {
                         cs.setFont(PDType1Font.HELVETICA_BOLD, watermark.fontSize)
                         cs.setNonStrokingColor(r, g, b)
                         cs.setTextMatrix(PdfMatrix.getRotateInstance(Math.toRadians(38.0), width * 0.22f, height * 0.36f))
-                       cs.showText(watermark.text.map { if (it.code in 32..126) it else ' ' }.joinToString("")) 
+                        cs.showText(watermark.text.map { if (it.code in 32..126) it else ' ' }.joinToString(""))
                         cs.endText()
                         cs.restoreGraphicsState()
                     }
 
-                    // 2. Header / Footer / Page Numbers
                     if (headerFooter != null) {
                         if (headerFooter.header.isNotBlank()) {
                             drawText(cs, PDType1Font.HELVETICA, 10f, width * 0.35f, height - 24f, 80, 85, 95, headerFooter.header)
@@ -211,12 +389,10 @@ object PdfEngine {
                         }
                     }
 
-                    // 3. Page Annotations
                     annotations.filter { it.pageIndex == i }.forEach { a ->
                         val r = Color.red(a.colorArgb)
                         val g = Color.green(a.colorArgb)
                         val b = Color.blue(a.colorArgb)
-
                         when (a.tool) {
                             AnnotationTool.HIGHLIGHT -> {
                                 cs.saveGraphicsState()
@@ -240,16 +416,12 @@ object PdfEngine {
                                 cs.lineTo(a.x2 * width, py)
                                 cs.stroke()
                             }
-                            AnnotationTool.DRAW -> {
-                                if (a.points.size > 1) {
-                                    cs.setStrokingColor(r, g, b)
-                                    cs.setLineWidth(a.strokeWidth.coerceAtLeast(1.5f) * 0.7f)
-                                    cs.moveTo(a.points.first().x * width, height - a.points.first().y * height)
-                                    a.points.drop(1).forEach { pt ->
-                                        cs.lineTo(pt.x * width, height - pt.y * height)
-                                    }
-                                    cs.stroke()
-                                }
+                            AnnotationTool.DRAW -> if (a.points.size > 1) {
+                                cs.setStrokingColor(r, g, b)
+                                cs.setLineWidth(a.strokeWidth.coerceAtLeast(1.5f) * 0.7f)
+                                cs.moveTo(a.points.first().x * width, height - a.points.first().y * height)
+                                a.points.drop(1).forEach { pt -> cs.lineTo(pt.x * width, height - pt.y * height) }
+                                cs.stroke()
                             }
                             AnnotationTool.RECT, AnnotationTool.CIRCLE -> {
                                 cs.setStrokingColor(r, g, b)
@@ -304,9 +476,7 @@ object PdfEngine {
             inputFiles.forEach { file ->
                 val src = PDDocument.load(file)
                 opened.add(src)
-                for (i in 0 until src.numberOfPages) {
-                    merged.importPage(src.getPage(i))
-                }
+                for (i in 0 until src.numberOfPages) merged.importPage(src.getPage(i))
             }
             merged.save(destFile)
         } finally {
@@ -319,9 +489,7 @@ object PdfEngine {
         PDDocument.load(sourceFile).use { src ->
             PDDocument().use { out ->
                 zeroBasedIndices.distinct().sorted().forEach { idx ->
-                    if (idx in 0 until src.numberOfPages) {
-                        out.importPage(src.getPage(idx))
-                    }
+                    if (idx in 0 until src.numberOfPages) out.importPage(src.getPage(idx))
                 }
                 out.save(destFile)
             }
@@ -336,9 +504,7 @@ object PdfEngine {
                         out.addPage(PDPage(PDRectangle.LETTER))
                     } else if (item.sourcePageIndex in 0 until src.numberOfPages) {
                         val imported = out.importPage(src.getPage(item.sourcePageIndex))
-                        if (item.extraRotation != 0) {
-                            imported.rotation = (imported.rotation + item.extraRotation) % 360
-                        }
+                        if (item.extraRotation != 0) imported.rotation = (imported.rotation + item.extraRotation) % 360
                     }
                 }
                 out.save(destFile)
@@ -347,10 +513,259 @@ object PdfEngine {
     }
 
     fun exportPageAsPng(sourceFile: File, pageIndex: Int, extraRotation: Int, destPng: File) {
-        val bmp = renderPageBitmap(sourceFile, pageIndex, scale = 2.5f, extraRotation = extraRotation)
-        FileOutputStream(destPng).use { fos ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
-        }
+        val bmp = renderPageBitmap(sourceFile, pageIndex, scale = 2.6f, extraRotation = extraRotation)
+        FileOutputStream(destPng).use { fos -> bmp.compress(Bitmap.CompressFormat.PNG, 100, fos) }
         bmp.recycle()
     }
+
+    fun computeSuggestedOutlines(words: List<WordBox>): List<SuggestedOutline> {
+        if (words.isEmpty()) return emptyList()
+        val sorted = words.sortedBy { it.y }
+        val clusters = mutableListOf<MutableList<WordBox>>()
+        for (w in sorted) {
+            val last = clusters.lastOrNull()
+            if (last != null && kotlin.math.abs(w.y - last.last().y) < 0.045f) {
+                last.add(w)
+            } else {
+                clusters.add(mutableListOf(w))
+            }
+        }
+        return clusters
+            .filter { it.size >= 4 }
+            .take(3)
+            .mapIndexed { idx, group ->
+                val minX = (group.minOf { it.x } - 0.015f).coerceAtLeast(0.02f)
+                val minY = (group.minOf { it.y } - 0.015f).coerceAtLeast(0.02f)
+                val maxX = (group.maxOf { it.x + it.width } + 0.015f).coerceAtMost(0.98f)
+                val maxY = (group.maxOf { it.y + it.height } + 0.015f).coerceAtMost(0.98f)
+                SuggestedOutline(
+                    label = if (idx == 0) "Suggested Capture" else "Block ${idx + 1}",
+                    x = minX,
+                    y = minY,
+                    width = (maxX - minX).coerceAtLeast(0.15f),
+                    height = (maxY - minY).coerceAtLeast(0.06f)
+                )
+            }
+    }
+
+    fun enhanceDocumentPhoto(imageBytes: ByteArray): ByteArray {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, opts)
+        var sample = 1
+        while (opts.outWidth / sample > 1600 || opts.outHeight / sample > 1600) sample *= 2
+        val src = BitmapFactory.decodeByteArray(
+            imageBytes, 0, imageBytes.size,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return imageBytes
+
+        val w = src.width
+        val h = src.height
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        src.recycle()
+
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val r = Color.red(p)
+            val g = Color.green(p)
+            val b = Color.blue(p)
+            val lum = (r * 299 + g * 587 + b * 114) / 1000
+            if (lum > 185) {
+                pixels[i] = Color.rgb(252, 252, 252)
+            } else {
+                val nr = ((r - 20) * 1.18f).toInt().coerceIn(0, 255)
+                val ng = ((g - 20) * 1.18f).toInt().coerceIn(0, 255)
+                val nb = ((b - 20) * 1.18f).toInt().coerceIn(0, 255)
+                pixels[i] = Color.rgb(nr, ng, nb)
+            }
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        val baos = ByteArrayOutputStream()
+        out.compress(Bitmap.CompressFormat.JPEG, 92, baos)
+        out.recycle()
+        return baos.toByteArray()
+    }
+
+    fun buildPdfFromPhotoDrafts(
+        drafts: List<PhotoPageDraft>,
+        aiChanges: List<AiReviewChange>,
+        compileChoice: AiCompileChoice,
+        destFile: File
+    ) {
+        val doc = android.graphics.pdf.PdfDocument()
+        try {
+            drafts.forEachIndexed { idx, draft ->
+                val pageNum = idx + 1
+                val changeForPage = aiChanges.find { it.pageNumber == pageNum }
+                val applyAi = compileChoice == AiCompileChoice.VISUAL_POLISH_ONLY || (changeForPage?.keepAiRecommended ?: true)
+
+                val pInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, pageNum).create()
+                val page = doc.startPage(pInfo)
+                val canvas = page.canvas
+
+                if (draft.scanMode == PhotoScanMode.AI_EDITABLE_FONT && applyAi) {
+                    canvas.drawColor(Color.WHITE)
+                    val tf = when (draft.aiFont) {
+                        AiDocFont.SANS -> Typeface.SANS_SERIF
+                        AiDocFont.SERIF -> Typeface.SERIF
+                        AiDocFont.MONO -> Typeface.MONOSPACE
+                    }
+                    val headPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.rgb(20, 24, 32); textSize = 15f; typeface = Typeface.create(tf, Typeface.BOLD)
+                    }
+                    val bodyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.rgb(42, 46, 56); textSize = 11.5f; typeface = tf
+                    }
+                    val lines = draft.ocrText.ifBlank { "Document Page $pageNum" }.split('
+')
+                    var y = 64f
+                    lines.forEachIndexed { li, line ->
+                        if (y < 750f) {
+                            canvas.drawText(line.take(78), 48f, y, if (li == 0) headPaint else bodyPaint)
+                            y += if (li == 0) 26f else 18f
+                        }
+                    }
+                } else {
+                    val imgBytes = if (draft.useEnhanced && applyAi) draft.enhancedBytes else draft.originalBytes
+                    val bmp = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.size)
+                    if (bmp != null) {
+                        val margin = if (applyAi) 24f else 0f
+                        val availW = 612f - margin * 2f
+                        val availH = 792f - margin * 2f
+                        val scale = minOf(availW / bmp.width.toFloat(), availH / bmp.height.toFloat())
+                        val dw = bmp.width * scale
+                        val dh = bmp.height * scale
+                        val left = (612f - dw) / 2f
+                        val top = (792f - dh) / 2f
+                        canvas.drawColor(Color.WHITE)
+                        canvas.drawBitmap(bmp, null, android.graphics.RectF(left, top, left + dw, top + dh), null)
+                        bmp.recycle()
+                    }
+                }
+                doc.finishPage(page)
+            }
+            FileOutputStream(destFile).use { fos -> doc.writeTo(fos) }
+        } finally {
+            doc.close()
+        }
+    }
+
+    fun buildSinglePagePdfFromBitmap(bitmap: Bitmap, destFile: File) {
+        val doc = android.graphics.pdf.PdfDocument()
+        try {
+            val pInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(bitmap.width.coerceAtLeast(100), bitmap.height.coerceAtLeast(100), 1).create()
+            val page = doc.startPage(pInfo)
+            page.canvas.drawBitmap(bitmap, 0f, 0f, null)
+            doc.finishPage(page)
+            FileOutputStream(destFile).use { fos -> doc.writeTo(fos) }
+        } finally {
+            doc.close()
+        }
+    }
+
+    fun aiRedraftText(rawText: String, tone: String): String {
+        val clean = rawText.trim().replace('
+', ' ')
+        if (clean.isEmpty()) return ""
+        return when (tone) {
+            "summary" -> {
+                val sentences = clean.split(Regex("[.!?]+")).map { it.trim() }.filter { it.isNotEmpty() }
+                "Summary: " + sentences.take(2).joinToString(". ") + if (sentences.isNotEmpty()) "." else ""
+            }
+            "email" -> "Hi,
+
+Sharing this key excerpt from the PDF:
+
+"$clean"
+
+Best regards,"
+            "bullets" -> {
+                val parts = clean.split(Regex("[.;]+")).map { it.trim() }.filter { it.isNotEmpty() }
+                parts.joinToString("
+") { "• $it" }
+            }
+            else -> clean
+        }
+    }
+
+    fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String = "Share via") {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    fun shareText(context: Context, text: String, chooserTitle: String = "Share Text via") {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+
+    suspend fun recognizeTextOffline(imageBytes: ByteArray): String = suspendCancellableCoroutine { cont ->
+        val bmp = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+        if (bmp == null) {
+            cont.resume("")
+            return@suspendCancellableCoroutine
+        }
+        val image = InputImage.fromBitmap(bmp, 0)
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        recognizer.process(image)
+            .addOnSuccessListener { visionText ->
+                bmp.recycle()
+                val text = visionText.textBlocks.joinToString("\n\n") { block ->
+                    block.lines.joinToString("\n") { it.text }
+                }.trim()
+                cont.resume(text)
+            }
+            .addOnFailureListener {
+                bmp.recycle()
+                cont.resume("")
+            }
+    }
+
+
+    fun geminiRedraftText(apiKey: String, rawText: String, tone: String): String {
+        if (apiKey.isBlank() || tone == "raw") return aiRedraftText(rawText, tone)
+        return runCatching {
+            val instruction = when (tone) {
+                "summary" -> "Summarize this excerpt concisely in 2 clear sentences:"
+                "email" -> "Redraft this excerpt as a polite, concise professional email:"
+                "bullets" -> "Convert this excerpt into clean, scannable bullet points:"
+                else -> "Polish and clarify this text without changing its meaning:"
+            }
+            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey.trim()}")
+            val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("Content-Type", "application/json")
+                connectTimeout = 8000
+                readTimeout = 12000
+                doOutput = true
+            }
+            val body = org.json.JSONObject().apply {
+                put("contents", org.json.JSONArray().put(
+                    org.json.JSONObject().put("parts", org.json.JSONArray().put(
+                        org.json.JSONObject().put("text", "$instruction\n\n$rawText")
+                    ))
+                ))
+            }
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val respText = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = org.json.JSONObject(respText)
+            json.getJSONArray("candidates")
+                .getJSONObject(0)
+                .getJSONObject("content")
+                .getJSONArray("parts")
+                .getJSONObject(0)
+                .getString("text")
+                .trim()
+        }.getOrElse { aiRedraftText(rawText, tone) }
+    }
+
 }

@@ -4,8 +4,11 @@ import android.graphics.Bitmap
 import java.util.UUID
 
 enum class ReadingTheme { NORMAL, DARK, SEPIA }
-
 enum class ViewMode { CONTINUOUS, SINGLE_PAGE }
+enum class UiFontStyle { SANS, SERIF, MONO }
+enum class PhotoScanMode { ENHANCED_PHOTO, AI_EDITABLE_FONT }
+enum class AiDocFont { SANS, SERIF, MONO }
+enum class AiCompileChoice { VISUAL_POLISH_ONLY, REVIEWED_CHANGES }
 
 enum class AnnotationTool(val label: String) {
     SELECT("Select"),
@@ -24,6 +27,22 @@ enum class AnnotationTool(val label: String) {
 }
 
 data class NormPoint(val x: Float, val y: Float)
+
+data class WordBox(
+    val text: String,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float
+)
+
+data class SuggestedOutline(
+    val label: String,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float
+)
 
 data class PdfAnnotation(
     val id: String = UUID.randomUUID().toString(),
@@ -68,25 +87,92 @@ data class PdfMetadata(
     val subject: String = ""
 )
 
-data class SearchMatch(
-    val pageIndex: Int,
-    val snippet: String
+data class SearchMatch(val pageIndex: Int, val snippet: String)
+
+data class OrganizePageItem(val sourcePageIndex: Int, val extraRotation: Int = 0)
+
+data class HistoryEntry(
+    val name: String,
+    val sourcePath: String,
+    val isVaultFile: Boolean,
+    val lastPage: Int,
+    val zoom: Float,
+    val isLiquidMode: Boolean,
+    val readingTheme: ReadingTheme,
+    val timestamp: Long
 )
 
-data class OrganizePageItem(
-    val sourcePageIndex: Int, // -1 means blank page
-    val extraRotation: Int = 0
+data class VaultFileItem(
+    val name: String,
+    val path: String,
+    val sizeBytes: Long,
+    val lastModified: Long
+)
+
+data class MeModeConfig(
+    val accentColorArgb: Int = 0xFF1E3A8A.toInt(),
+    val isDarkUi: Boolean = true,
+    val isOnlineAiEnabled: Boolean = false,
+    val geminiApiKey: String = "",
+    val oneHandedBottomBar: Boolean = false,
+    val showVirtualOutlines: Boolean = true,
+    val uiFontStyle: UiFontStyle = UiFontStyle.SANS,
+    val pinnedReaderTools: List<String> = listOf("Liquid", "Capture", "Search", "Speak", "Theme"),
+    val pinnedEditTools: List<String> = listOf("Highlight", "Draw", "Add Text", "Redact", "Sign", "Stamp")
+)
+
+data class PhotoPageDraft(
+    val id: String = UUID.randomUUID().toString(),
+    val originalBytes: ByteArray,
+    val enhancedBytes: ByteArray,
+    val ocrText: String,
+    val useEnhanced: Boolean = true,
+    val scanMode: PhotoScanMode = PhotoScanMode.ENHANCED_PHOTO,
+    val aiFont: AiDocFont = AiDocFont.SANS,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false
+)
+
+data class AiReviewChange(
+    val id: String = UUID.randomUUID().toString(),
+    val pageNumber: Int,
+    val title: String,
+    val originalPreview: String,
+    val aiPreview: String,
+    val keepAiRecommended: Boolean = true
+)
+
+data class CaptureDraft(
+    val pageIndex: Int,
+    val croppedBitmap: Bitmap,
+    val extractedText: String,
+    val redraftedText: String
 )
 
 data class PdfUiState(
     val fileName: String = "AcroFree_Welcome_Guide.pdf",
+    val currentSourcePath: String = "",
+    val isCurrentVaultFile: Boolean = false,
     val fileSizeBytes: Long = 0L,
     val pageCount: Int = 0,
     val currentPage: Int = 0,
     val zoom: Float = 1f,
     val viewMode: ViewMode = ViewMode.CONTINUOUS,
     val readingTheme: ReadingTheme = ReadingTheme.NORMAL,
-    val isDarkUi: Boolean = true,
+    val isEditMode: Boolean = false,
+    val isLiquidMode: Boolean = false,
+    val liquidFontSize: Int = 16,
+    val isEditLockEnabled: Boolean = false,
+    val hasEditPinConfigured: Boolean = false,
+    val isInMeMode: Boolean = false,
+    val isOnlineAiEnabled: Boolean = false,
+    val geminiApiKey: String = "",
+    val isMeUnlocked: Boolean = false,
+    val hasVaultPinConfigured: Boolean = false,
+    val meConfig: MeModeConfig = MeModeConfig(),
+    val normalHistory: List<HistoryEntry> = emptyList(),
+    val meHistory: List<HistoryEntry> = emptyList(),
+    val vaultFiles: List<VaultFileItem> = emptyList(),
     val activeTool: AnnotationTool = AnnotationTool.SELECT,
     val activeColorArgb: Int = 0xFFFACC15.toInt(),
     val strokeWidth: Float = 4f,
@@ -109,5 +195,12 @@ data class PdfUiState(
     val pendingStampColor: Int = 0xFF16A34A.toInt(),
     val pendingSignatureBytes: ByteArray? = null,
     val renderedPages: Map<Int, Bitmap> = emptyMap(),
-    val thumbnails: Map<Int, Bitmap> = emptyMap()
+    val thumbnails: Map<Int, Bitmap> = emptyMap(),
+    val wordBoxesByPage: Map<Int, List<WordBox>> = emptyMap(),
+    val suggestedOutlinesByPage: Map<Int, List<SuggestedOutline>> = emptyMap(),
+    val extractedPagesText: Map<Int, String> = emptyMap(),
+    val selectedWordIndices: Pair<Int, Set<Int>>? = null,
+    val photoDrafts: List<PhotoPageDraft> = emptyList(),
+    val aiReviewChanges: List<AiReviewChange> = emptyList(),
+    val activeCaptureDraft: CaptureDraft? = null
 )
