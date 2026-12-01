@@ -66,4 +66,5 @@ dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // 100% Offline On-Device OCR (No Internet Required)
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
 }

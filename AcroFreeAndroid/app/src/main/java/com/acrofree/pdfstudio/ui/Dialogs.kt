@@ -66,6 +66,9 @@ fun AllToolsBottomSheet(
     onHeaderFooter: () -> Unit,
     onExtractText: () -> Unit,
     onExportPng: () -> Unit,
+    onCompressPdf: () -> Unit,
+    onProtectPdf: () -> Unit,
+    onQrScanner: () -> Unit,
     onProperties: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -94,6 +97,9 @@ fun AllToolsBottomSheet(
                 ToolSheetRow(Icons.Default.Draw, "Fill & Sign (Draw or Photo)", "Draw signature or upload clean photo", onSign)
                 ToolSheetRow(Icons.Default.Verified, "Add Stamp", "Approved, Confidential, Draft, Reviewed, Paid", onStamp)
             }
+            ToolSheetRow(Icons.Default.Compress, "Compress PDF Size", "Low / Medium / High size reduction", onCompressPdf)
+            ToolSheetRow(Icons.Default.VpnKey, "Password-Protect PDF", "Encrypt & export PDF with a password", onProtectPdf)
+            ToolSheetRow(Icons.Default.QrCodeScanner, "QR & Barcode Scanner", "Scan QR or barcode from camera/gallery offline", onQrScanner)
             ToolSheetRow(Icons.Default.WaterDrop, "Add Watermark", "Apply diagonal watermark to all pages", onWatermark)
             ToolSheetRow(Icons.Default.FormatListNumbered, "Header, Footer & Page Numbers", "Auto-number every page", onHeaderFooter)
             ToolSheetRow(Icons.Default.Description, "Extract All Text", "Read, copy, or export plain text", onExtractText)
@@ -404,6 +410,7 @@ fun PhotoToPdfDialog(
     onPickPhotos: () -> Unit,
     onTakeCameraPhoto: () -> Unit,
     onUpdateDraft: (String, (PhotoPageDraft) -> PhotoPageDraft) -> Unit,
+    onApplyColorFilter: (String, ScanColorFilter) -> Unit,
     onSetChangeKeep: (Int, Boolean) -> Unit,
     onSetAllKeep: (Boolean) -> Unit,
     onCompile: (AiCompileChoice) -> Unit
@@ -493,12 +500,37 @@ fun PhotoToPdfDialog(
                 } else {
                     val safeIdx = selectedIdx.coerceIn(0, drafts.lastIndex)
                     val cur = drafts[safeIdx]
-                    // Top Version Toggle: AI Recommended vs Original
+                    // Doc Scanner-style Scan Mode (Document / ID Card / Book) + Page Pager
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ScanDocType.entries.forEach { dt ->
+                            FilterChip(
+                                selected = cur.scanDocType == dt,
+                                onClick = { onUpdateDraft(cur.id) { it.copy(scanDocType = dt) } },
+                                label = { Text(dt.label, fontSize = 10.sp) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    // Top Version Toggle + Page Navigation
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Page ${safeIdx + 1}/${drafts.size}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { if (drafts.size > 1) selectedIdx = (selectedIdx - 1 + drafts.size) % drafts.size }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.ChevronLeft, "Prev", modifier = Modifier.size(16.dp)) }
+                            Text("${safeIdx + 1}/${drafts.size}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            IconButton(onClick = { if (drafts.size > 1) selectedIdx = (selectedIdx + 1) % drafts.size }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.ChevronRight, "Next", modifier = Modifier.size(16.dp)) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             FilterChip(selected = cur.useEnhanced, onClick = { onUpdateDraft(cur.id) { it.copy(useEnhanced = true, canUndo = true) } }, label = { Text("AI Recommended", fontSize = 10.sp) })
-                            FilterChip(selected = !cur.useEnhanced, onClick = { onUpdateDraft(cur.id) { it.copy(useEnhanced = false, scanMode = PhotoScanMode.ENHANCED_PHOTO, canRedo = true) } }, label = { Text("Original", fontSize = 10.sp) })
+                            FilterChip(selected = !cur.useEnhanced, onClick = { onApplyColorFilter(cur.id, ScanColorFilter.ORIGINAL) }, label = { Text("Original", fontSize = 10.sp) })
+                        }
+                    }
+                    // Doc Scanner Magic Color Filters
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                        ScanColorFilter.entries.forEach { flt ->
+                            FilterChip(
+                                selected = cur.colorFilter == flt,
+                                onClick = { onApplyColorFilter(cur.id, flt) },
+                                label = { Text(flt.label, fontSize = 9.sp) }
+                            )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -563,6 +595,7 @@ fun MeModeVaultDialog(
     onOpenVaultFile: (String) -> Unit,
     onDeleteVaultFile: (String) -> Unit,
     onImportToVault: () -> Unit,
+    onOpenAnyPdfInMeMode: () -> Unit,
     onOpenHistory: (HistoryEntry) -> Unit,
     onUpdateConfig: (MeModeConfig) -> Unit
 ) {
@@ -579,17 +612,22 @@ fun MeModeVaultDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                 FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Vault", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
-                 FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("History", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
-                 FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Customize", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
-             }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Vault", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                    FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("History", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                    FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Customize", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                }
                 when (tab) {
                     0 -> {
                         Button(colors = ButtonDefaults.buttonColors(containerColor = Color(draftCfg.accentColorArgb)), onClick = onImportToVault, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Default.Lock, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Hide PDF in Private Parallel Space", fontSize = 12.sp)
+                        }
+                        OutlinedButton(onClick = onOpenAnyPdfInMeMode, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.FolderOpen, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Open Any PDF from Device", fontSize = 12.sp)
                         }
                         if (state.vaultFiles.isEmpty()) {
                             Text("No hidden PDFs yet. Import private PDFs here—they are invisible outside Me Mode.", fontSize = 12.sp, color = Color.Gray)
@@ -791,13 +829,77 @@ fun HeaderFooterDialog(current: HeaderFooterConfig?, onDismiss: () -> Unit, onAp
 }
 
 @Composable
-fun ExtractTextDialog(text: String, onDismiss: () -> Unit) {
+fun ExtractTextDialog(
+    text: String,
+    isOnlineAiEnabled: Boolean,
+    onDismiss: () -> Unit,
+    onAiAction: (action: String, roleContext: String, onDone: (String) -> Unit) -> Unit
+) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var displayText by remember(text) { mutableStateOf(text) }
+    var roleContext by remember { mutableStateOf("") }
+    var isProcessing by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Extracted Document Text", fontWeight = FontWeight.Bold) },
-        text = { OutlinedTextField(value = text, onValueChange = {}, readOnly = true, modifier = Modifier.fillMaxWidth().height(280.dp)) },
-        confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { clipboard.setText(AnnotatedString(text)); onDismiss() }) { Text("Copy All") } },
+        title = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Extract & AI Studio", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Surface(color = (if (isOnlineAiEnabled) Color(0xFF2563EB) else Color(0xFF059669)).copy(alpha = 0.2f), shape = RoundedCornerShape(4.dp)) {
+                    Text(if (isOnlineAiEnabled) "ONLINE AI" else "OFFLINE AI", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = if (isOnlineAiEnabled) Color(0xFF60A5FA) else Color(0xFF34D399), modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = roleContext,
+                    onValueChange = { roleContext = it },
+                    label = { Text("Role / Context (e.g. CFO, Student, Legal)", fontSize = 11.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(selected = false, onClick = {
+                        isProcessing = true
+                        onAiAction("redraft", roleContext) { displayText = it; isProcessing = false }
+                    }, label = { Text("Redraft", fontSize = 10.sp) })
+                    FilterChip(selected = false, onClick = {
+                        isProcessing = true
+                        onAiAction("summary", roleContext) { displayText = it; isProcessing = false }
+                    }, label = { Text("Role Summary", fontSize = 10.sp) })
+                    FilterChip(selected = false, onClick = {
+                        isProcessing = true
+                        onAiAction("rephrase", roleContext) { displayText = it; isProcessing = false }
+                    }, label = { Text("Rephrase", fontSize = 10.sp) })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (isOnlineAiEnabled) {
+                        FilterChip(selected = false, onClick = {
+                            isProcessing = true
+                            onAiAction("ppt", roleContext) { displayText = it; isProcessing = false }
+                        }, label = { Text("PPT / Animation Deck", fontSize = 10.sp) })
+                    }
+                    FilterChip(selected = false, onClick = { displayText = text }, label = { Text("Original", fontSize = 10.sp) })
+                }
+                if (isProcessing) {
+                    LinearProgressIndicator(color = AcroRed, modifier = Modifier.fillMaxWidth())
+                }
+                OutlinedTextField(
+                    value = displayText,
+                    onValueChange = { displayText = it },
+                    modifier = Modifier.fillMaxWidth().height(210.dp),
+                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp)
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { PdfEngine.shareText(context, displayText, "Share AI Output") }) { Text("Share") }
+                Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { clipboard.setText(AnnotatedString(displayText)); onDismiss() }) { Text("Copy") }
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }
@@ -878,5 +980,82 @@ fun OnlineAiDialog(
         confirmButton = {
             Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = onDismiss) { Text("Done") }
         }
+    )
+}
+
+@Composable
+fun CompressPdfDialog(onDismiss: () -> Unit, onCompress: (CompressionLevel) -> Unit) {
+    var selected by remember { mutableStateOf(CompressionLevel.MEDIUM) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Compress PDF Size", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Reduce PDF file size for fast sharing on WhatsApp or email:", fontSize = 12.sp)
+                CompressionLevel.entries.forEach { lvl ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { selected = lvl }.padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = selected == lvl, onClick = { selected = lvl })
+                        Text(lvl.label, fontSize = 13.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { onCompress(selected) }) { Text("Compress & Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+fun ProtectPdfDialog(onDismiss: () -> Unit, onProtect: (String) -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Password-Protect PDF", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Encrypt this PDF with a password before sharing:", fontSize = 12.sp)
+                OutlinedTextField(value = pw, onValueChange = { pw = it }, label = { Text("Enter PDF Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { onProtect(pw) }) { Text("Encrypt & Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+fun QrScannerDialog(
+    resultText: String?,
+    onDismiss: () -> Unit,
+    onPickImage: () -> Unit,
+    onTakePhoto: () -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("QR & Barcode Scanner", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = onTakePhoto, modifier = Modifier.weight(1f)) { Text("Camera", fontSize = 12.sp) }
+                    OutlinedButton(onClick = onPickImage, modifier = Modifier.weight(1f)) { Text("Gallery", fontSize = 12.sp) }
+                }
+                if (!resultText.isNullOrBlank()) {
+                    OutlinedTextField(value = resultText, onValueChange = {}, readOnly = true, modifier = Modifier.fillMaxWidth().height(120.dp))
+                }
+            }
+        },
+        confirmButton = {
+            if (!resultText.isNullOrBlank()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { PdfEngine.shareText(context, resultText, "Share Scanned Code") }) { Text("Share") }
+                    Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { clipboard.setText(AnnotatedString(resultText)); onDismiss() }) { Text("Copy") }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }

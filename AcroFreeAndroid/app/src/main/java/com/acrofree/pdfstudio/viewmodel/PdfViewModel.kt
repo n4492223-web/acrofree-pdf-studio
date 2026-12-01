@@ -533,6 +533,74 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+
+    fun setPhotoFilter(id: String, filter: ScanColorFilter) {
+        viewModelScope.launch {
+            val target = _uiState.value.photoDrafts.find { it.id == id } ?: return@launch
+            val filtered = withContext(Dispatchers.IO) { PdfEngine.applyScanFilter(target.originalBytes, filter) }
+            updatePhotoDraft(id) {
+                it.copy(
+                    enhancedBytes = filtered,
+                    colorFilter = filter,
+                    useEnhanced = filter != ScanColorFilter.ORIGINAL,
+                    canUndo = true
+                )
+            }
+        }
+    }
+
+    fun compressCurrentPdfToUri(level: CompressionLevel, destUri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val tempOut = File(getApplication<Application>().cacheDir, "compressed.pdf")
+                withContext(Dispatchers.IO) {
+                    PdfEngine.compressPdf(workingFile, level, tempOut)
+                    getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                        FileInputStream(tempOut).use { inp -> inp.copyTo(out) }
+                    }
+                }
+                val savedKb = tempOut.length() / 1024
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Compressed PDF saved ($savedKb KB)!") }
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Compress failed: ${t.message}") }
+            }
+        }
+    }
+
+    fun protectCurrentPdfToUri(password: String, destUri: Uri) {
+        if (password.isBlank()) { showStatus("Enter a password"); return }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val tempOut = File(getApplication<Application>().cacheDir, "protected.pdf")
+                withContext(Dispatchers.IO) {
+                    PdfEngine.protectPdfWithPassword(workingFile, password, tempOut)
+                    getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                        FileInputStream(tempOut).use { inp -> inp.copyTo(out) }
+                    }
+                }
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Password-protected PDF saved!") }
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Password export failed: ${t.message}") }
+            }
+        }
+    }
+
+    fun scanQrFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            } ?: return@launch
+            val result = withContext(Dispatchers.IO) { PdfEngine.scanQrOrBarcodeOffline(bytes) }
+            _uiState.update { it.copy(scannedQrResult = result) }
+        }
+    }
+
+    fun dismissQrResult() {
+        _uiState.update { it.copy(scannedQrResult = null) }
+    }
+
     fun clearPhotoDrafts() {
         _uiState.update { it.copy(photoDrafts = emptyList(), aiReviewChanges = emptyList()) }
     }
@@ -692,6 +760,17 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 tts?.speak(txt, TextToSpeech.QUEUE_FLUSH, null, "acrofree_tts")
                 _uiState.update { it.copy(isSpeaking = true, statusMessage = "Reading Page ${page + 1} aloud...") }
             }
+        }
+    }
+
+    fun transformExtractedText(rawText: String, action: String, roleContext: String, onResult: (String) -> Unit) {
+        val online = _uiState.value.isOnlineAiEnabled
+        val key = _uiState.value.geminiApiKey
+        viewModelScope.launch {
+            val out = withContext(Dispatchers.IO) {
+                PdfEngine.aiTransformText(rawText, action, roleContext, online, key)
+            }
+            onResult(out)
         }
     }
 

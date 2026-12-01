@@ -7,10 +7,21 @@ import android.graphics.Typeface
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import androidx.core.content.FileProvider
-import android.graphics.BitmapFactory
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Typeface
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import androidx.core.content.FileProviderFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -318,7 +329,9 @@ object PdfEngine {
                 if (found == -1) break
                 val start = (found - 24).coerceAtLeast(0)
                 val end = (found + q.length + 36).coerceAtMost(text.length)
-                matches.add(SearchMatch(idx, text.substring(start, end).replace('\n', ' ').replace('\r', ' ')))
+                matches.add(SearchMatch(idx, text.substring(start, end).replace('
+', ' ').replace('
+', ' ')))
                 pos = found + q.length
             }
         }
@@ -584,6 +597,26 @@ object PdfEngine {
     ) {
         val doc = android.graphics.pdf.PdfDocument()
         try {
+            if (drafts.size >= 2 && drafts.first().scanDocType == ScanDocType.ID_CARD) {
+                val pInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, 1).create()
+                val page = doc.startPage(pInfo)
+                page.canvas.drawColor(Color.WHITE)
+                drafts.take(2).forEachIndexed { slot, d ->
+                    val b = if (d.useEnhanced) d.enhancedBytes else d.originalBytes
+                    val bmp = BitmapFactory.decodeByteArray(b, 0, b.size)
+                    if (bmp != null) {
+                        val topY = if (slot == 0) 70f else 420f
+                        val scale = minOf(480f / bmp.width.toFloat(), 300f / bmp.height.toFloat())
+                        val dw = bmp.width * scale; val dh = bmp.height * scale
+                        val left = (612f - dw) / 2f
+                        page.canvas.drawBitmap(bmp, null, android.graphics.RectF(left, topY, left + dw, topY + dh), null)
+                        bmp.recycle()
+                    }
+                }
+                doc.finishPage(page)
+                FileOutputStream(destFile).use { fos -> doc.writeTo(fos) }
+                return
+            }
             drafts.forEachIndexed { idx, draft ->
                 val pageNum = idx + 1
                 val changeForPage = aiChanges.find { it.pageNumber == pageNum }
@@ -606,7 +639,8 @@ object PdfEngine {
                     val bodyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                         color = Color.rgb(42, 46, 56); textSize = 11.5f; typeface = tf
                     }
-                    val lines = draft.ocrText.ifBlank { "Document Page $pageNum" }.split('\n')
+                    val lines = draft.ocrText.ifBlank { "Document Page $pageNum" }.split('
+')
                     var y = 64f
                     lines.forEachIndexed { li, line ->
                         if (y < 750f) {
@@ -653,17 +687,25 @@ object PdfEngine {
     }
 
     fun aiRedraftText(rawText: String, tone: String): String {
-        val clean = rawText.trim().replace('\n', ' ')
+        val clean = rawText.trim().replace('
+', ' ')
         if (clean.isEmpty()) return ""
         return when (tone) {
             "summary" -> {
                 val sentences = clean.split(Regex("[.!?]+")).map { it.trim() }.filter { it.isNotEmpty() }
                 "Summary: " + sentences.take(2).joinToString(". ") + if (sentences.isNotEmpty()) "." else ""
             }
-            "email" -> "Hi,\n\nSharing this key excerpt from the PDF:\n\n$clean\n\nBest regards,"
+            "email" -> "Hi,
+
+Sharing this key excerpt from the PDF:
+
+"$clean"
+
+Best regards,"
             "bullets" -> {
                 val parts = clean.split(Regex("[.;]+")).map { it.trim() }.filter { it.isNotEmpty() }
-                parts.joinToString("\n") { "• $it" }
+                parts.joinToString("
+") { "• $it" }
             }
             else -> clean
         }
@@ -746,6 +788,166 @@ object PdfEngine {
                 .getString("text")
                 .trim()
         }.getOrElse { aiRedraftText(rawText, tone) }
+    }
+
+
+    fun aiTransformText(
+        rawText: String,
+        action: String,
+        roleContext: String,
+        onlineEnabled: Boolean,
+        apiKey: String
+    ): String {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) return "No text available to process."
+        val role = roleContext.trim().ifBlank { "General Reader" }
+
+        if (onlineEnabled && apiKey.isNotBlank()) {
+            val prompt = when (action) {
+                "redraft" -> "Redraft this document text into polished, clear, professional prose:"
+                "summary" -> "Summarize this document specifically for a $role. Highlight key takeaways, risks, and action items relevant to a $role:"
+                "rephrase" -> "Rephrase this text using fresh, clear wording while preserving all facts:"
+                "ppt" -> "Create a crisp 6-slide PowerPoint & Animation storyboard from this document (Slide Title, Bullet Points, Visual/Animation cue per slide):"
+                else -> "Summarize this text clearly:"
+            }
+            val onlineResult = runCatching {
+                val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey.trim()}")
+                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 8000
+                    readTimeout = 15000
+                    doOutput = true
+                }
+                val body = org.json.JSONObject().apply {
+                    put("contents", org.json.JSONArray().put(
+                        org.json.JSONObject().put("parts", org.json.JSONArray().put(
+                            org.json.JSONObject().put("text", "$prompt\n\n${clean.take(12000)}")
+                        ))
+                    ))
+                }
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val respText = conn.inputStream.bufferedReader().use { it.readText() }
+                org.json.JSONObject(respText)
+                    .getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts")
+                    .getJSONObject(0).getString("text").trim()
+            }.getOrNull()
+            if (!onlineResult.isNullOrBlank()) return onlineResult
+        }
+
+        // Built-in Offline AI Engine
+        val sentences = clean.replace('\n', ' ').split(Regex("[.!?]+")).map { it.trim() }.filter { it.length > 8 }
+        return when (action) {
+            "redraft" -> "Redrafted Version (Offline AI):\n\n" + sentences.take(6).joinToString(". ") + if (sentences.isNotEmpty()) "." else clean
+            "summary" -> buildString {
+                append("Role-Focused Summary for $role (Offline AI):\n\n")
+                sentences.take(4).forEachIndexed { idx, s -> append("${idx + 1}. $s.\n") }
+            }.trim()
+            "rephrase" -> "Rephrased Text (Offline AI):\n\n" + sentences.take(5).joinToString(" — ") { "In other words, $it" }
+            "ppt" -> buildString {
+                append("Presentation & Animation Outline (Generated from PDF):\n\n")
+                val chunks = sentences.chunked(2).take(5)
+                chunks.forEachIndexed { idx, grp ->
+                    append("Slide ${idx + 1}: Key Point ${idx + 1} [Fade-In + Slide-Up]\n")
+                    grp.forEach { append("  • $it\n") }
+                    append("\n")
+                }
+            }.trim()
+            else -> clean
+        }
+    }
+
+
+    fun applyScanFilter(imageBytes: ByteArray, filter: ScanColorFilter): ByteArray {
+        if (filter == ScanColorFilter.ORIGINAL) return imageBytes
+        if (filter == ScanColorFilter.MAGIC_COLOR) return enhanceDocumentPhoto(imageBytes)
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, opts)
+        var sample = 1
+        while (opts.outWidth / sample > 1600 || opts.outHeight / sample > 1600) sample *= 2
+        val src = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return imageBytes
+        val w = src.width; val h = src.height
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        src.recycle()
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val lum = (Color.red(p) * 299 + Color.green(p) * 587 + Color.blue(p) * 114) / 1000
+            pixels[i] = if (filter == ScanColorFilter.BLACK_WHITE) {
+                if (lum > 142) Color.WHITE else Color.rgb(18, 18, 18)
+            } else {
+                Color.rgb(lum, lum, lum)
+            }
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        val baos = ByteArrayOutputStream()
+        out.compress(Bitmap.CompressFormat.JPEG, 90, baos)
+        out.recycle()
+        return baos.toByteArray()
+    }
+
+    fun compressPdf(sourceFile: File, level: CompressionLevel, destFile: File) {
+        val doc = android.graphics.pdf.PdfDocument()
+        try {
+            ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    for (i in 0 until renderer.pageCount) {
+                        val bmp = renderer.openPage(i).use { page ->
+                            val w = (page.width * level.scale).toInt().coerceAtLeast(100)
+                            val h = (page.height * level.scale).toInt().coerceAtLeast(100)
+                            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+                                Canvas(it).drawColor(Color.WHITE)
+                                page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            }
+                        }
+                        val baos = ByteArrayOutputStream()
+                        bmp.compress(Bitmap.CompressFormat.JPEG, level.quality, baos)
+                        bmp.recycle()
+                        val jpgBytes = baos.toByteArray()
+                        val jpgBmp = BitmapFactory.decodeByteArray(jpgBytes, 0, jpgBytes.size)
+                        val pInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, i + 1).create()
+                        val outPage = doc.startPage(pInfo)
+                        if (jpgBmp != null) {
+                            outPage.canvas.drawBitmap(jpgBmp, null, android.graphics.RectF(0f, 0f, 612f, 792f), null)
+                            jpgBmp.recycle()
+                        }
+                        doc.finishPage(outPage)
+                    }
+                }
+            }
+            FileOutputStream(destFile).use { fos -> doc.writeTo(fos) }
+        } finally {
+            doc.close()
+        }
+    }
+
+    fun protectPdfWithPassword(sourceFile: File, password: String, destFile: File) {
+        PDDocument.load(sourceFile).use { doc ->
+            val ap = com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission()
+            val spp = com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy(password, password, ap)
+            spp.encryptionKeyLength = 128
+            doc.protect(spp)
+            doc.save(destFile)
+        }
+    }
+
+    suspend fun scanQrOrBarcodeOffline(imageBytes: ByteArray): String = suspendCancellableCoroutine { cont ->
+        val bmp = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+        if (bmp == null) { cont.resume("Could not decode image."); return@suspendCancellableCoroutine }
+        val image = InputImage.fromBitmap(bmp, 0)
+        BarcodeScanning.getClient().process(image)
+            .addOnSuccessListener { barcodes ->
+                bmp.recycle()
+                val text = barcodes.mapNotNull { it.rawValue }.joinToString("\n").ifBlank { "No QR code or barcode found in image." }
+                cont.resume(text)
+            }
+            .addOnFailureListener {
+                bmp.recycle()
+                cont.resume("QR/Barcode scan failed.")
+            }
     }
 
 }

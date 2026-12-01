@@ -65,7 +65,12 @@ fun AcroFreeScreen(
     onPickSignaturePhoto: (Int) -> Unit,
     onPickGalleryPhotosForPdf: () -> Unit,
     onTakeCameraPhotoForPdf: () -> Unit,
-    onImportToVaultClick: () -> Unit
+    onImportToVaultClick: () -> Unit,
+    onOpenAnyPdfInMeModeClick: () -> Unit,
+    onCompressPdfReady: (CompressionLevel) -> Unit,
+    onProtectPdfReady: (String) -> Unit,
+    onPickQrGalleryClick: () -> Unit,
+    onTakeQrCameraClick: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -85,6 +90,9 @@ fun AcroFreeScreen(
     var showPhotoToPdfDialog by remember { mutableStateOf(false) }
     var showMeVaultDialog by remember { mutableStateOf(false) }
     var showOnlineAiDialog by remember { mutableStateOf(false) }
+    var showCompressDialog by remember { mutableStateOf(false) }
+    var showProtectDialog by remember { mutableStateOf(false) }
+    var showQrDialog by remember { mutableStateOf(false) }
     var extractedText by remember { mutableStateOf<String?>(null) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchInput by remember { mutableStateOf("") }
@@ -236,6 +244,19 @@ fun AcroFreeScreen(
                                 }
                                 IconButton(onClick = { requestEnterMeMode() }) {
                                     Icon(Icons.Default.Shield, "Me Mode Vault", tint = if (state.isInMeMode) accentColor else LocalContentColor.current)
+                                }
+                                Surface(
+                                    color = (if (state.isOnlineAiEnabled) Color(0xFF2563EB) else Color(0xFF3F3F46)).copy(alpha = 0.9f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.clickable { showOnlineAiDialog = true }.padding(end = 4.dp)
+                                ) {
+                                    Text(
+                                        if (state.isOnlineAiEnabled) "AI: ON" else "AI: OFF",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                                    )
                                 }
                                 Button(
                                     colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
@@ -489,6 +510,9 @@ fun AcroFreeScreen(
             onHeaderFooter = { showToolsSheet = false; showHeaderFooterDialog = true },
             onExtractText = { showToolsSheet = false; viewModel.extractAllTextAsync { extractedText = it } },
             onExportPng = { showToolsSheet = false; onExportPngClick() },
+            onCompressPdf = { showToolsSheet = false; showCompressDialog = true },
+            onProtectPdf = { showToolsSheet = false; showProtectDialog = true },
+            onQrScanner = { showToolsSheet = false; showQrDialog = true },
             onProperties = { showToolsSheet = false; showPropertiesDialog = true }
         )
     }
@@ -563,6 +587,7 @@ fun AcroFreeScreen(
             onPickPhotos = onPickGalleryPhotosForPdf,
             onTakeCameraPhoto = onTakeCameraPhotoForPdf,
             onUpdateDraft = { id, fn -> viewModel.updatePhotoDraft(id, fn) },
+            onApplyColorFilter = { id, flt -> viewModel.setPhotoFilter(id, flt) },
             onSetChangeKeep = { pageNum, keep -> viewModel.setAiChangeKeep(pageNum, keep) },
             onSetAllKeep = { keep -> viewModel.setAllAiChangesKeep(keep) },
             onCompile = { choice -> showPhotoToPdfDialog = false; viewModel.compilePhotoDraftsToPdf(choice) }
@@ -577,6 +602,7 @@ fun AcroFreeScreen(
             onOpenVaultFile = { path -> showMeVaultDialog = false; viewModel.openVaultFile(path) },
             onDeleteVaultFile = { path -> viewModel.deleteFromVault(path) },
             onImportToVault = { showMeVaultDialog = false; onImportToVaultClick() },
+            onOpenAnyPdfInMeMode = { showMeVaultDialog = false; onOpenAnyPdfInMeModeClick() },
             onOpenHistory = { h -> showMeVaultDialog = false; viewModel.openHistoryEntry(h) },
             onUpdateConfig = { cfg -> viewModel.updateMeConfig(cfg) }
         )
@@ -610,7 +636,16 @@ fun AcroFreeScreen(
         HeaderFooterDialog(current = state.headerFooter, onDismiss = { showHeaderFooterDialog = false }, onApply = { cfg -> showHeaderFooterDialog = false; viewModel.applyHeaderFooter(cfg) })
     }
 
-    extractedText?.let { txt -> ExtractTextDialog(text = txt, onDismiss = { extractedText = null }) }
+    extractedText?.let { txt ->
+        ExtractTextDialog(
+            text = txt,
+            isOnlineAiEnabled = state.isOnlineAiEnabled,
+            onDismiss = { extractedText = null },
+            onAiAction = { action, roleCtx, onDone ->
+                viewModel.transformExtractedText(txt, action, roleCtx, onDone)
+            }
+        )
+    }
 
     if (showOnlineAiDialog) {
         OnlineAiDialog(
@@ -623,6 +658,21 @@ fun AcroFreeScreen(
                 viewModel.updateOnlineAiSettings(true, acc)
             },
             onToggleOnline = { on -> viewModel.updateOnlineAiSettings(on, state.geminiApiKey) }
+        )
+    }
+
+    if (showCompressDialog) {
+        CompressPdfDialog(onDismiss = { showCompressDialog = false }, onCompress = { lvl -> showCompressDialog = false; onCompressPdfReady(lvl) })
+    }
+    if (showProtectDialog) {
+        ProtectPdfDialog(onDismiss = { showProtectDialog = false }, onProtect = { pw -> showProtectDialog = false; onProtectPdfReady(pw) })
+    }
+    if (showQrDialog || state.scannedQrResult != null) {
+        QrScannerDialog(
+            resultText = state.scannedQrResult,
+            onDismiss = { showQrDialog = false; viewModel.dismissQrResult() },
+            onPickImage = onPickQrGalleryClick,
+            onTakePhoto = onTakeQrCameraClick
         )
     }
 

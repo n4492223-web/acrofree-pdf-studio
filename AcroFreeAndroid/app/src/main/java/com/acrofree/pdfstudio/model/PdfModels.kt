@@ -7,6 +7,9 @@ enum class ReadingTheme { NORMAL, DARK, SEPIA }
 enum class ViewMode { CONTINUOUS, SINGLE_PAGE }
 enum class UiFontStyle { SANS, SERIF, MONO }
 enum class PhotoScanMode { ENHANCED_PHOTO, AI_EDITABLE_FONT }
+enum class ScanDocType(val label: String) { DOCUMENT("Document"), ID_CARD("ID Card"), BOOK("Book") }
+enum class ScanColorFilter(val label: String) { ORIGINAL("Original"), MAGIC_COLOR("Magic Color"), BLACK_WHITE("B&W"), GRAYSCALE("Grayscale") }
+enum class CompressionLevel(val label: String, val scale: Float, val quality: Int) { LOW("Low (Best Quality)", 1.8f, 82), MEDIUM("Medium (Balanced)", 1.3f, 62), HIGH("High (Smallest Size)", 0.9f, 42) }
 enum class AiDocFont { SANS, SERIF, MONO }
 enum class AiCompileChoice { VISUAL_POLISH_ONLY, REVIEWED_CHANGES }
 
@@ -128,6 +131,8 @@ data class PhotoPageDraft(
     val ocrText: String,
     val useEnhanced: Boolean = true,
     val scanMode: PhotoScanMode = PhotoScanMode.ENHANCED_PHOTO,
+    val scanDocType: ScanDocType = ScanDocType.DOCUMENT,
+    val colorFilter: ScanColorFilter = ScanColorFilter.MAGIC_COLOR,
     val aiFont: AiDocFont = AiDocFont.SANS,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false
@@ -202,5 +207,6 @@ data class PdfUiState(
     val selectedWordIndices: Pair<Int, Set<Int>>? = null,
     val photoDrafts: List<PhotoPageDraft> = emptyList(),
     val aiReviewChanges: List<AiReviewChange> = emptyList(),
-    val activeCaptureDraft: CaptureDraft? = null
+    val activeCaptureDraft: CaptureDraft? = null,
+    val scannedQrResult: String? = null
 )

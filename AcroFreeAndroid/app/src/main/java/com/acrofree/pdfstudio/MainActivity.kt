@@ -26,7 +26,8 @@ class MainActivity : FragmentActivity() {
     private val viewModel: PdfViewModel by viewModels()
     private var screenOffReceiver: BroadcastReceiver? = null
     private var screenshotCallback: Any? = null
-private var suppressAutoLockForPicker = false
+    private var suppressAutoLockForPicker = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -62,10 +63,13 @@ private var suppressAutoLockForPicker = false
         setContent {
             val state by viewModel.uiState.collectAsState()
             var pendingSplitRange by remember { mutableStateOf("1") }
+            var pendingCompressLevel by remember { mutableStateOf(com.acrofree.pdfstudio.model.CompressionLevel.MEDIUM) }
+            var pendingProtectPassword by remember { mutableStateOf("") }
+            var pendingQrCamUri by remember { mutableStateOf<Uri?>(null) }
             var pendingSigInkArgb by remember { mutableStateOf(0xFF111827.toInt()) }
             var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
-            val openPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.openUri(it) } }
+            val openPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> suppressAutoLockForPicker = false; uri?.let { viewModel.openUri(it) } }
             val savePdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.saveEditedPdfToUri(it) } }
             val mergePdfsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) viewModel.mergeWithUris(uris) }
             val splitSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.splitPagesToUri(pendingSplitRange, it) } }
@@ -74,6 +78,10 @@ private var suppressAutoLockForPicker = false
             val galleryScanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> uris.forEach { viewModel.addPhotoDraftFromUri(it) } }
             val cameraScanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) pendingCameraUri?.let { viewModel.addPhotoDraftFromUri(it) } }
             val vaultImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> suppressAutoLockForPicker = false; uri?.let { viewModel.importPdfToVault(it) } }
+            val compressSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.compressCurrentPdfToUri(pendingCompressLevel, it) } }
+            val protectSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.protectCurrentPdfToUri(pendingProtectPassword, it) } }
+            val qrGalleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { viewModel.scanQrFromUri(it) } }
+            val qrCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) pendingQrCamUri?.let { viewModel.scanQrFromUri(it) } }
 
             AcroFreeTheme(darkTheme = state.meConfig.isDarkUi) {
                 AcroFreeScreen(
@@ -92,7 +100,17 @@ private var suppressAutoLockForPicker = false
                         pendingCameraUri = uri
                         cameraScanLauncher.launch(uri)
                     },
-                    onImportToVaultClick = { suppressAutoLockForPicker = true; vaultImportLauncher.launch(arrayOf("application/pdf")) }
+                    onImportToVaultClick = { suppressAutoLockForPicker = true; vaultImportLauncher.launch(arrayOf("application/pdf")) },
+                    onOpenAnyPdfInMeModeClick = { suppressAutoLockForPicker = true; openPdfLauncher.launch(arrayOf("application/pdf")) },
+                    onCompressPdfReady = { lvl -> pendingCompressLevel = lvl; compressSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_compressed.pdf") },
+                    onProtectPdfReady = { pw -> pendingProtectPassword = pw; protectSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_protected.pdf") },
+                    onPickQrGalleryClick = { qrGalleryLauncher.launch("image/*") },
+                    onTakeQrCameraClick = {
+                        val f = File(cacheDir, "qr_${System.currentTimeMillis()}.jpg")
+                        val u = FileProvider.getUriForFile(this, "${packageName}.fileprovider", f)
+                        pendingQrCamUri = u
+                        qrCameraLauncher.launch(u)
+                    }
                 )
             }
         }
