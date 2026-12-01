@@ -12,6 +12,8 @@ class VaultAndHistoryManager(private val context: Context) {
     private val prefs = context.getSharedPreferences("acrofree_vault_history", Context.MODE_PRIVATE)
     private val vaultDir = File(context.filesDir, "private_vault").apply { mkdirs() }
 
+    fun getVaultDir(): File = vaultDir
+
     fun getVaultFiles(): List<VaultFileItem> {
         return (vaultDir.listFiles() ?: emptyArray())
             .filter { it.isFile && it.name.endsWith(".pdf", ignoreCase = true) }
@@ -85,6 +87,9 @@ class VaultAndHistoryManager(private val context: Context) {
             put("oneHandedBottomBar", cfg.oneHandedBottomBar)
             put("showVirtualOutlines", cfg.showVirtualOutlines)
             put("uiFontStyle", cfg.uiFontStyle.name)
+            put("wallpaper", cfg.wallpaper.name)
+            put("surfaceBgArgb", cfg.surfaceBgArgb)
+            put("stylusOnlyDraw", cfg.stylusOnlyDraw)
             put("isOnlineAiEnabled", cfg.isOnlineAiEnabled)
             put("geminiApiKey", cfg.geminiApiKey)
             put("pinnedReaderTools", JSONArray(cfg.pinnedReaderTools))
@@ -107,6 +112,9 @@ class VaultAndHistoryManager(private val context: Context) {
                 oneHandedBottomBar = o.optBoolean("oneHandedBottomBar", false),
                 showVirtualOutlines = o.optBoolean("showVirtualOutlines", true),
                 uiFontStyle = runCatching { UiFontStyle.valueOf(o.optString("uiFontStyle", "SANS")) }.getOrDefault(UiFontStyle.SANS),
+                wallpaper = runCatching { WorkspaceWallpaper.valueOf(o.optString("wallpaper", "NAVY_AURORA")) }.getOrDefault(WorkspaceWallpaper.NAVY_AURORA),
+                surfaceBgArgb = o.optInt("surfaceBgArgb", 0xFF1B1D22.toInt()),
+                stylusOnlyDraw = o.optBoolean("stylusOnlyDraw", false),
                 pinnedReaderTools = readerList,
                 pinnedEditTools = editList,
                 isOnlineAiEnabled = o.optBoolean("isOnlineAiEnabled", false),

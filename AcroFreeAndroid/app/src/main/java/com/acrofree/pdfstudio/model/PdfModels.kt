@@ -4,8 +4,32 @@ import android.graphics.Bitmap
 import java.util.UUID
 
 enum class ReadingTheme { NORMAL, DARK, SEPIA }
+
+enum class AppTranslateLanguage(
+    val bcp47: String,
+    val displayName: String,
+    val nativeName: String,
+    val isRtl: Boolean = false
+) {
+    ENGLISH("en", "English", "English"),
+    HINDI("hi", "Hindi", "हिन्दी"),
+    URDU("ur", "Urdu", "اردو", isRtl = true),
+    BENGALI("bn", "Bengali", "বাংলা"),
+    MARATHI("mr", "Marathi", "मराठी"),
+    FRENCH("fr", "French", "Français"),
+    TELUGU("te", "Telugu", "తెలుగు"),
+    TAMIL("ta", "Tamil", "தமிழ்")
+}
 enum class ViewMode { CONTINUOUS, SINGLE_PAGE }
 enum class UiFontStyle { SANS, SERIF, MONO }
+enum class WorkspaceWallpaper(val label: String, val topArgb: Int, val bottomArgb: Int) {
+    NONE("Solid Clean", 0xFF323639.toInt(), 0xFF323639.toInt()),
+    NAVY_AURORA("Navy Aurora", 0xFF0B132B.toInt(), 0xFF1C2541.toInt()),
+    CRIMSON_DUSK("Crimson Dusk", 0xFF2B090C.toInt(), 0xFF1B1D22.toInt()),
+    EMERALD_MIST("Emerald Mist", 0xFF062C22.toInt(), 0xFF111827.toInt()),
+    WARM_PARCHMENT("Parchment", 0xFFE6DEC8.toInt(), 0xFFD5C8AA.toInt()),
+    AMOLED_PURE("AMOLED Black", 0xFF000000.toInt(), 0xFF09090B.toInt())
+}
 enum class PhotoScanMode { ENHANCED_PHOTO, AI_EDITABLE_FONT }
 enum class ScanDocType(val label: String) { DOCUMENT("Document"), ID_CARD("ID Card"), BOOK("Book") }
 enum class ScanColorFilter(val label: String) { ORIGINAL("Original"), MAGIC_COLOR("Magic Color"), BLACK_WHITE("B&W"), GRAYSCALE("Grayscale") }
@@ -65,6 +89,17 @@ data class PdfAnnotation(
     val signaturePngBytes: ByteArray? = null
 )
 
+data class PdfTabSession(
+    val id: String = UUID.randomUUID().toString(),
+    val fileName: String,
+    val cacheFilePath: String,
+    val sourcePath: String,
+    val isVaultFile: Boolean,
+    val currentPage: Int = 0,
+    val zoom: Float = 1f,
+    val isLiquidMode: Boolean = false
+)
+
 data class BookmarkItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -113,13 +148,16 @@ data class VaultFileItem(
 )
 
 data class MeModeConfig(
-    val accentColorArgb: Int = 0xFF1E3A8A.toInt(),
+    val accentColorArgb: Int = 0xFFE1251B.toInt(),
     val isDarkUi: Boolean = true,
     val isOnlineAiEnabled: Boolean = false,
     val geminiApiKey: String = "",
     val oneHandedBottomBar: Boolean = false,
     val showVirtualOutlines: Boolean = true,
     val uiFontStyle: UiFontStyle = UiFontStyle.SANS,
+    val wallpaper: WorkspaceWallpaper = WorkspaceWallpaper.AMOLED_PURE,
+    val surfaceBgArgb: Int = 0xFF1B1D22.toInt(),
+    val stylusOnlyDraw: Boolean = false,
     val pinnedReaderTools: List<String> = listOf("Liquid", "Capture", "Search", "Speak", "Theme"),
     val pinnedEditTools: List<String> = listOf("Highlight", "Draw", "Add Text", "Redact", "Sign", "Stamp")
 )
@@ -155,7 +193,7 @@ data class CaptureDraft(
 )
 
 data class PdfUiState(
-    val fileName: String = "AcroFree_Welcome_Guide.pdf",
+    val fileName: String = "DocCraft_Welcome_Guide.pdf",
     val currentSourcePath: String = "",
     val isCurrentVaultFile: Boolean = false,
     val fileSizeBytes: Long = 0L,
@@ -208,5 +246,17 @@ data class PdfUiState(
     val photoDrafts: List<PhotoPageDraft> = emptyList(),
     val aiReviewChanges: List<AiReviewChange> = emptyList(),
     val activeCaptureDraft: CaptureDraft? = null,
-    val scannedQrResult: String? = null
+    val scannedQrResult: String? = null,
+    val openTabs: List<PdfTabSession> = emptyList(),
+    val activeTabId: String? = null,
+    val isAutoScrolling: Boolean = false,
+    val autoScrollSpeed: Float = 1.0f,
+    val isTranslateReaderMode: Boolean = false,
+    val translateSourceLang: AppTranslateLanguage = AppTranslateLanguage.ENGLISH,
+    val translateTargetLang: AppTranslateLanguage = AppTranslateLanguage.HINDI,
+    val translatedPages: Map<Int, String> = emptyMap(),
+    val isTranslatingPage: Boolean = false,
+    val translateError: String? = null,
+    val downloadedLanguageCodes: Set<String> = emptySet(),
+    val downloadingLanguageCodes: Set<String> = emptySet()
 )

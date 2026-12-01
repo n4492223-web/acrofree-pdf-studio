@@ -12,17 +12,40 @@ android {
         applicationId = "com.acrofree.pdfstudio"
         minSdk = 26
         targetSdk = 35
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 10)
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 150)
         versionName = "2.${System.getenv("GITHUB_RUN_NUMBER") ?: "1"}"
+
+        resourceConfigurations += listOf("en")
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("acrofree.keystore")
+            storePassword = "acrofree123"
+            keyAlias = "acrofree"
+            keyPassword = "acrofree123"
+        }
+        create("release") {
+            storeFile = file("acrofree.keystore")
+            storePassword = "acrofree123"
+            keyAlias = "acrofree"
+            keyPassword = "acrofree123"
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -64,7 +87,9 @@ dependencies {
 
     // 100% Free & Open-Source Apache-2.0 PDF Engine for Android
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
-    // 100% Offline On-Device OCR (No Internet Required)
+    // 100% Standalone Offline On-Device OCR & QR/Barcode (No Internet or Play Services Required)
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // On-device PDF Translator (downloads chosen language packs on demand to keep APK small)
+    implementation("com.google.mlkit:translate:17.0.3")
 }

@@ -59,6 +59,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     private var tts: TextToSpeech? = null
     private var loadJob: Job? = null
     private var renderJob: Job? = null
+    private var translateJob: Job? = null
     private var hasLoadedAny = false
 
     init {
@@ -67,6 +68,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 if (status == TextToSpeech.SUCCESS) runCatching { tts?.language = Locale.getDefault() }
             }
         }
+        refreshDownloadedLanguagePacks()
     }
 
     fun loadSampleIfEmpty() {
@@ -85,7 +87,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                     PdfEngine.createSamplePdf(tmp)
                     tmp.copyTo(workingFile, overwrite = true)
                 }
-                openWorkingFile("AcroFree_Welcome_Guide.pdf", workingFile.absolutePath, isVault = false, resetState = true)
+                openWorkingFile("DocCraft_Welcome_Guide.pdf", workingFile.absolutePath, isVault = false, resetState = true)
             } catch (t: Throwable) {
                 _uiState.update { it.copy(isLoading = false, statusMessage = "Startup error: ${t.message ?: "Error"}") }
             }
@@ -116,7 +118,15 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(isLoading = false, statusMessage = "Could not read selected PDF") }
                     return@launch
                 }
-                withContext(Dispatchers.IO) { tmp.copyTo(workingFile, overwrite = true) }
+                withContext(Dispatchers.IO) {
+                    val lowerName = name.lowercase()
+                    if (lowerName.endsWith(".epub") || lowerName.endsWith(".txt")) {
+                        val rawBytes = tmp.readBytes()
+                        PdfEngine.convertTextOrEpubToPdf(rawBytes, isEpub = lowerName.endsWith(".epub"), destFile = workingFile)
+                    } else {
+                        tmp.copyTo(workingFile, overwrite = true)
+                    }
+                }
                 val savedMatch = vaultHistory.getHistory(_uiState.value.isInMeMode).find { it.sourcePath == uri.toString() }
                 val startPage = savedMatch?.lastPage ?: targetPage
                 val startZoom = savedMatch?.zoom ?: targetZoom
@@ -185,6 +195,10 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
             redoStack.clear()
         }
         val clampedPage = startPage.coerceIn(0, (count - 1).coerceAtLeast(0))
+        val initialBookmarks = if (resetState) {
+            withContext(Dispatchers.IO) { PdfEngine.extractTableOfContents(workingFile) }
+                .ifEmpty { listOf(BookmarkItem(title = "Page 1 - Start", pageIndex = 0)) }
+        } else null
         _uiState.update { cur ->
             cur.copy(
                 fileName = name,
@@ -201,7 +215,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 selectedWordIndices = null,
                 annotations = if (resetState) emptyList() else cur.annotations,
                 pageRotations = if (resetState) emptyMap() else cur.pageRotations,
-                bookmarks = if (resetState) listOf(BookmarkItem(title = "Page 1 - Start", pageIndex = 0)) else cur.bookmarks,
+                bookmarks = initialBookmarks ?: cur.bookmarks,
                 watermark = if (resetState) null else cur.watermark,
                 headerFooter = if (resetState) null else cur.headerFooter,
                 metadata = meta,
@@ -210,13 +224,39 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 wordBoxesByPage = emptyMap(),
                 suggestedOutlinesByPage = emptyMap(),
                 extractedPagesText = emptyMap(),
+                translatedPages = emptyMap(),
+                isTranslateReaderMode = false,
+                isTranslatingPage = false,
+                translateError = null,
                 isLoading = false,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty()
             )
         }
+        val tabFile = File(getApplication<Application>().cacheDir, "tab_${name.hashCode()}.pdf")
+        withContext(Dispatchers.IO) { workingFile.copyTo(tabFile, overwrite = true) }
+        val existingTab = _uiState.value.openTabs.find { it.sourcePath == sourcePath && it.fileName == name }
+        val activeId = existingTab?.id ?: java.util.UUID.randomUUID().toString()
+        val newTab = PdfTabSession(
+            id = activeId,
+            fileName = name,
+            cacheFilePath = tabFile.absolutePath,
+            sourcePath = sourcePath,
+            isVaultFile = isVault,
+            currentPage = clampedPage,
+            zoom = startZoom,
+            isLiquidMode = startLiquid
+        )
+        _uiState.update { cur ->
+            val updatedTabs = if (existingTab != null) {
+                cur.openTabs.map { if (it.id == activeId) newTab else it }
+            } else {
+                (cur.openTabs + newTab).takeLast(8)
+            }
+            cur.copy(openTabs = updatedTabs, activeTabId = activeId)
+        }
         persistCurrentHistory()
-        renderAllBitmapsAndText()
+        renderWindowAroundPage(clampedPage)
     }
 
     private fun persistCurrentHistory() {
@@ -241,38 +281,89 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun renderAllBitmapsAndText() {
+    private fun renderWindowAroundPage(centerPage: Int) {
         renderJob?.cancel()
         renderJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val count = _uiState.value.pageCount
                 val rotations = _uiState.value.pageRotations
-                val maxFullPages = minOf(count, 25)
-                val allText = runCatching { PdfEngine.extractAllText(workingFile) }.getOrDefault(emptyList())
+                val startIdx = (centerPage - 2).coerceAtLeast(0)
+                val endIdx = (centerPage + 3).coerceAtMost(count - 1)
 
-                for (i in 0 until count) {
+                for (i in startIdx..endIdx) {
                     ensureActive()
-                    val rot = rotations[i] ?: 0
-                    val bmp = if (i < maxFullPages) {
-                        runCatching { PdfEngine.renderPageBitmap(workingFile, i, scale = 2.6f, extraRotation = rot) }.getOrNull()
-                    } else null
-                    val thumb = runCatching { PdfEngine.renderPageBitmap(workingFile, i, scale = 0.32f, extraRotation = rot) }.getOrNull()
-                    val words = if (i < maxFullPages) {
-                        runCatching { PdfEngine.extractWordBoxes(workingFile, i) }.getOrDefault(emptyList())
-                    } else emptyList()
-                    val outlines = PdfEngine.computeSuggestedOutlines(words)
-
-                    _uiState.update { s ->
-                        s.copy(
-                            renderedPages = if (bmp != null) s.renderedPages + (i to bmp) else s.renderedPages,
-                            thumbnails = if (thumb != null) s.thumbnails + (i to thumb) else s.thumbnails,
-                            wordBoxesByPage = s.wordBoxesByPage + (i to words),
-                            suggestedOutlinesByPage = s.suggestedOutlinesByPage + (i to outlines),
-                            extractedPagesText = if (i < allText.size) s.extractedPagesText + (i to allText[i]) else s.extractedPagesText
-                        )
+                    if (!_uiState.value.renderedPages.containsKey(i)) {
+                        val rot = rotations[i] ?: 0
+                        val bmp = runCatching { PdfEngine.renderPageBitmap(workingFile, i, scale = 2.6f, extraRotation = rot) }.getOrNull()
+                        val words = runCatching { PdfEngine.extractWordBoxes(workingFile, i) }.getOrDefault(emptyList())
+                        val outlines = PdfEngine.computeSuggestedOutlines(words)
+                        val pageText = words.joinToString(" ") { it.text }
+                        _uiState.update { s ->
+                            val trimmed = s.renderedPages.filterKeys { kotlin.math.abs(it - centerPage) <= 6 }
+                            s.copy(
+                                renderedPages = if (bmp != null) trimmed + (i to bmp) else trimmed,
+                                wordBoxesByPage = s.wordBoxesByPage + (i to words),
+                                suggestedOutlinesByPage = s.suggestedOutlinesByPage + (i to outlines),
+                                extractedPagesText = if (pageText.isNotBlank()) s.extractedPagesText + (i to pageText) else s.extractedPagesText
+                            )
+                        }
+                    }
+                }
+                // Lazy thumbnails (up to first 40 pages)
+                val thumbLimit = minOf(count, 40)
+                for (i in 0 until thumbLimit) {
+                    ensureActive()
+                    if (!_uiState.value.thumbnails.containsKey(i)) {
+                        val rot = rotations[i] ?: 0
+                        val thumb = runCatching { PdfEngine.renderPageBitmap(workingFile, i, scale = 0.32f, extraRotation = rot) }.getOrNull()
+                        if (thumb != null) _uiState.update { s -> s.copy(thumbnails = s.thumbnails + (i to thumb)) }
                     }
                 }
             } catch (_: Throwable) {}
+        }
+    }
+
+    fun switchTab(tabId: String) {
+        val tab = _uiState.value.openTabs.find { it.id == tabId } ?: return
+        val f = File(tab.cacheFilePath)
+        if (!f.exists()) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { f.copyTo(workingFile, overwrite = true) }
+            openWorkingFile(tab.fileName, tab.sourcePath, tab.isVaultFile, resetState = true, startPage = tab.currentPage, startZoom = tab.zoom, startLiquid = tab.isLiquidMode)
+        }
+    }
+
+    fun closeTab(tabId: String) {
+        val remaining = _uiState.value.openTabs.filterNot { it.id == tabId }
+        _uiState.update { it.copy(openTabs = remaining) }
+        if (_uiState.value.activeTabId == tabId && remaining.isNotEmpty()) {
+            switchTab(remaining.last().id)
+        }
+    }
+
+    fun toggleAutoScroll() {
+        _uiState.update { it.copy(isAutoScrolling = !it.isAutoScrolling) }
+    }
+
+    fun cycleAutoScrollSpeed() {
+        _uiState.update {
+            val next = when (it.autoScrollSpeed) {
+                1.0f -> 1.5f
+                1.5f -> 2.0f
+                else -> 1.0f
+            }
+            it.copy(autoScrollSpeed = next, statusMessage = "Auto-Scroll speed: ${next}x")
+        }
+    }
+
+    fun backupVaultToUri(destUri: Uri) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                    PdfEngine.exportVaultZip(vaultHistory.getVaultDir(), out)
+                }
+            }
+            showStatus("BOSS Mode Vault backed up!")
         }
     }
 
@@ -293,7 +384,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 isEditMode = false,
                 meHistory = meHist,
                 vaultFiles = vaultList,
-                statusMessage = "Me Mode Vault unlocked"
+                statusMessage = "BOSS Mode Vault unlocked"
             )
         }
         val lastPrivate = meHist.firstOrNull()
@@ -312,7 +403,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                     isInMeMode = false,
                     isMeUnlocked = false,
                     isEditMode = false,
-                    statusMessage = "Me Mode Vault locked"
+                    statusMessage = "BOSS Mode Vault locked"
                 )
             }
             val normalLast = vaultHistory.getHistory(false).firstOrNull()
@@ -355,9 +446,21 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleSmartCaptureSuggestions() {
+        val cur = _uiState.value.meConfig
+        val updated = cur.copy(showVirtualOutlines = !cur.showVirtualOutlines)
+        vaultHistory.saveMeConfig(updated)
+        _uiState.update {
+            it.copy(
+                meConfig = updated,
+                statusMessage = if (updated.showVirtualOutlines) "Smart Capture Suggestions ON" else "Smart Capture Suggestions OFF"
+            )
+        }
+    }
+
     fun updateMeConfig(cfg: MeModeConfig) {
         vaultHistory.saveMeConfig(cfg)
-        _uiState.update { it.copy(meConfig = cfg, statusMessage = "Me Mode layout & theme saved") }
+        _uiState.update { it.copy(meConfig = cfg, statusMessage = "BOSS Mode theme & wallpaper saved") }
     }
 
     // --- Reader / Edit Mode & Security ---
@@ -384,7 +487,162 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Liquid Mode & Word Selection ---
+    // --- Offline Language Pack Manager & PDF Translator ---
+    fun refreshDownloadedLanguagePacks() {
+        viewModelScope.launch {
+            val codes = withContext(Dispatchers.IO) { PdfEngine.getDownloadedLanguageCodes() }
+            _uiState.update { it.copy(downloadedLanguageCodes = codes) }
+        }
+    }
+
+    fun downloadLanguagePack(lang: AppTranslateLanguage) {
+        if (_uiState.value.downloadingLanguageCodes.contains(lang.bcp47)) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(downloadingLanguageCodes = it.downloadingLanguageCodes + lang.bcp47) }
+            val res = withContext(Dispatchers.IO) { PdfEngine.downloadLanguagePack(lang.bcp47) }
+            val codes = withContext(Dispatchers.IO) { PdfEngine.getDownloadedLanguageCodes() }
+            _uiState.update {
+                it.copy(
+                    downloadedLanguageCodes = codes,
+                    downloadingLanguageCodes = it.downloadingLanguageCodes - lang.bcp47,
+                    statusMessage = if (res.isSuccess) "${lang.displayName} offline pack ready!" else "Download failed: ${res.exceptionOrNull()?.message ?: "Check internet"}"
+                )
+            }
+        }
+    }
+
+    fun deleteLanguagePack(lang: AppTranslateLanguage) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { PdfEngine.deleteLanguagePack(lang.bcp47) }
+            val codes = withContext(Dispatchers.IO) { PdfEngine.getDownloadedLanguageCodes() }
+            _uiState.update {
+                it.copy(
+                    downloadedLanguageCodes = codes,
+                    statusMessage = "Removed ${lang.displayName} pack"
+                )
+            }
+        }
+    }
+
+    fun downloadAllLanguagePacks() {
+        viewModelScope.launch {
+            val allLangs = AppTranslateLanguage.entries
+            val needed = allLangs.filter { !_uiState.value.downloadedLanguageCodes.contains(it.bcp47) }
+            if (needed.isEmpty()) {
+                showStatus("All 8 offline language packs are already installed!")
+                return@launch
+            }
+            showStatus("Downloading ${needed.size} offline language pack(s)...")
+            for (lang in needed) {
+                _uiState.update { it.copy(downloadingLanguageCodes = it.downloadingLanguageCodes + lang.bcp47) }
+                withContext(Dispatchers.IO) { PdfEngine.downloadLanguagePack(lang.bcp47) }
+                val codes = withContext(Dispatchers.IO) { PdfEngine.getDownloadedLanguageCodes() }
+                _uiState.update {
+                    it.copy(
+                        downloadedLanguageCodes = codes,
+                        downloadingLanguageCodes = it.downloadingLanguageCodes - lang.bcp47
+                    )
+                }
+            }
+            showStatus("Offline language packs download finished!")
+        }
+    }
+
+    // --- PDF Translator & Direct Translated Reader ---
+    fun openTranslatedReader(source: AppTranslateLanguage, target: AppTranslateLanguage) {
+        val prev = _uiState.value
+        val pairChanged = prev.translateSourceLang != source || prev.translateTargetLang != target
+        _uiState.update {
+            it.copy(
+                isTranslateReaderMode = true,
+                isLiquidMode = false,
+                isEditMode = false,
+                selectedWordIndices = null,
+                translateSourceLang = source,
+                translateTargetLang = target,
+                translatedPages = if (pairChanged) emptyMap() else it.translatedPages,
+                translateError = null
+            )
+        }
+        translateCurrentPage(_uiState.value.currentPage)
+    }
+
+    fun exitTranslatedReader() {
+        translateJob?.cancel()
+        if (_uiState.value.isSpeaking) {
+            runCatching { tts?.stop() }
+        }
+        _uiState.update {
+            it.copy(
+                isTranslateReaderMode = false,
+                isTranslatingPage = false,
+                translateError = null,
+                isSpeaking = false
+            )
+        }
+    }
+
+    fun swapTranslationLanguages() {
+        val s = _uiState.value
+        openTranslatedReader(s.translateTargetLang, s.translateSourceLang)
+    }
+
+    fun translateCurrentPage(pageIndex: Int = _uiState.value.currentPage, forceRefresh: Boolean = false) {
+        val state = _uiState.value
+        if (!forceRefresh && !state.translatedPages[pageIndex].isNullOrBlank()) return
+        translateJob?.cancel()
+        translateJob = viewModelScope.launch {
+            _uiState.update { it.copy(isTranslatingPage = true, translateError = null) }
+            val rawText = state.extractedPagesText[pageIndex]?.takeIf { it.isNotBlank() }
+                ?: withContext(Dispatchers.IO) { PdfEngine.extractTextWithAiFallback(workingFile, pageIndex) }
+            if (rawText.isNotBlank()) {
+                _uiState.update { s -> s.copy(extractedPagesText = s.extractedPagesText + (pageIndex to rawText)) }
+            }
+            if (rawText.isBlank()) {
+                _uiState.update {
+                    it.copy(
+                        isTranslatingPage = false,
+                        translatedPages = it.translatedPages + (pageIndex to "No readable text found on Page ${pageIndex + 1}.")
+                    )
+                }
+                return@launch
+            }
+            val src = _uiState.value.translateSourceLang
+            val dst = _uiState.value.translateTargetLang
+            val result = withContext(Dispatchers.IO) {
+                PdfEngine.translateTextOnDevice(rawText, src.bcp47, dst.bcp47)
+            }
+            result.onSuccess { translated ->
+                val codes = withContext(Dispatchers.IO) { PdfEngine.getDownloadedLanguageCodes() }
+                _uiState.update { s ->
+                    s.copy(
+                        isTranslatingPage = false,
+                        translateError = null,
+                        translatedPages = s.translatedPages + (pageIndex to translated),
+                        downloadedLanguageCodes = codes
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { s ->
+                    s.copy(
+                        isTranslatingPage = false,
+                        translateError = err.message ?: "Translation failed. Connect to internet once to download the ${dst.displayName} language pack."
+                    )
+                }
+            }
+        }
+    }
+
     fun toggleLiquidMode() {
+        val page = _uiState.value.currentPage
+        if (!_uiState.value.isLiquidMode && _uiState.value.extractedPagesText[page].isNullOrBlank()) {
+            viewModelScope.launch {
+                val aiText = withContext(Dispatchers.IO) { PdfEngine.extractTextWithAiFallback(workingFile, page) }
+                if (aiText.isNotBlank()) {
+                    _uiState.update { s -> s.copy(extractedPagesText = s.extractedPagesText + (page to aiText)) }
+                }
+            }
+        }
         _uiState.update {
             val next = !it.isLiquidMode
             it.copy(isLiquidMode = next, isEditMode = if (next) false else it.isEditMode, selectedWordIndices = null)
@@ -460,14 +718,14 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
 
     fun shareCaptureAsImage(context: Context) {
         val draft = _uiState.value.activeCaptureDraft ?: return
-        val out = File(context.cacheDir, "acrofree_capture.png")
+        val out = File(context.cacheDir, "doccraft_capture.png")
         FileOutputStream(out).use { draft.croppedBitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         PdfEngine.shareFile(context, out, "image/png", "Share Captured Image")
     }
 
     fun shareCaptureAsPdf(context: Context) {
         val draft = _uiState.value.activeCaptureDraft ?: return
-        val out = File(context.cacheDir, "acrofree_capture.pdf")
+        val out = File(context.cacheDir, "doccraft_capture.pdf")
         PdfEngine.buildSinglePagePdfFromBitmap(draft.croppedBitmap, out)
         PdfEngine.shareFile(context, out, "application/pdf", "Share Captured PDF")
     }
@@ -621,19 +879,9 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         val clamped = pageIndex.coerceIn(0, (_uiState.value.pageCount - 1).coerceAtLeast(0))
         _uiState.update { it.copy(currentPage = clamped) }
         persistCurrentHistory()
-        if (!_uiState.value.renderedPages.containsKey(clamped)) {
-            viewModelScope.launch(Dispatchers.IO) {
-                val rot = _uiState.value.pageRotations[clamped] ?: 0
-                val bmp = runCatching { PdfEngine.renderPageBitmap(workingFile, clamped, scale = 2.6f, extraRotation = rot) }.getOrNull()
-                val words = runCatching { PdfEngine.extractWordBoxes(workingFile, clamped) }.getOrDefault(emptyList())
-                _uiState.update { s ->
-                    s.copy(
-                        renderedPages = if (bmp != null) s.renderedPages + (clamped to bmp) else s.renderedPages,
-                        wordBoxesByPage = s.wordBoxesByPage + (clamped to words),
-                        suggestedOutlinesByPage = s.suggestedOutlinesByPage + (clamped to PdfEngine.computeSuggestedOutlines(words))
-                    )
-                }
-            }
+        renderWindowAroundPage(clamped)
+        if (_uiState.value.isTranslateReaderMode) {
+            translateCurrentPage(clamped)
         }
     }
 
@@ -740,7 +988,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     fun speakText(text: String) {
         if (text.isBlank()) return
         runCatching {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "acrofree_sel_tts")
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "doccraft_sel_tts")
             _uiState.update { it.copy(isSpeaking = true, statusMessage = "Reading selected text aloud...") }
         }
     }
@@ -752,13 +1000,24 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            val page = _uiState.value.currentPage
-            val txt = _uiState.value.extractedPagesText[page]
-                ?: withContext(Dispatchers.IO) { PdfEngine.extractAllText(workingFile).getOrNull(page).orEmpty() }
-            if (txt.isBlank()) showStatus("No readable text on Page ${page + 1}")
-            else {
-                tts?.speak(txt, TextToSpeech.QUEUE_FLUSH, null, "acrofree_tts")
-                _uiState.update { it.copy(isSpeaking = true, statusMessage = "Reading Page ${page + 1} aloud...") }
+            val s = _uiState.value
+            val page = s.currentPage
+            val txt = if (s.isTranslateReaderMode) {
+                s.translatedPages[page].orEmpty()
+            } else {
+                s.extractedPagesText[page]?.takeIf { it.isNotBlank() }
+                    ?: withContext(Dispatchers.IO) { PdfEngine.extractTextWithAiFallback(workingFile, page) }
+            }
+            if (txt.isBlank()) {
+                showStatus("No readable text on Page ${page + 1}")
+            } else {
+                runCatching {
+                    val targetLocale = if (s.isTranslateReaderMode) Locale.forLanguageTag(s.translateTargetLang.bcp47) else Locale.getDefault()
+                    tts?.language = targetLocale
+                }
+                tts?.speak(txt, TextToSpeech.QUEUE_FLUSH, null, "doccraft_tts")
+                val label = if (s.isTranslateReaderMode) "${s.translateTargetLang.displayName} Page ${page + 1}" else "Page ${page + 1}"
+                _uiState.update { it.copy(isSpeaking = true, statusMessage = "Reading $label aloud...") }
             }
         }
     }
@@ -777,7 +1036,10 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     fun extractAllTextAsync(onResult: (String) -> Unit) {
         viewModelScope.launch {
             try {
-                val pages = withContext(Dispatchers.IO) { PdfEngine.extractAllText(workingFile) }
+                val count = _uiState.value.pageCount
+                val pages = withContext(Dispatchers.IO) {
+                    (0 until count).map { idx -> PdfEngine.extractTextWithAiFallback(workingFile, idx) }
+                }
                 onResult(pages.mapIndexed { idx, s -> "--- PAGE ${idx + 1} ---\n$s" }.joinToString("\n\n"))
             } catch (t: Throwable) { showStatus("Text extraction failed: ${t.message ?: "Error"}") }
         }
@@ -896,7 +1158,11 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 override fun onWrite(pages: Array<out PageRange>?, dest: ParcelFileDescriptor?, cs: CancellationSignal?, cb: WriteResultCallback?) {
                     try {
-                        FileInputStream(workingFile).use { inp -> FileOutputStream(dest?.fileDescriptor).use { out -> inp.copyTo(out) } }
+                        val fd = dest?.fileDescriptor ?: run {
+                            cb?.onWriteFailed("Invalid print destination")
+                            return
+                        }
+                        FileInputStream(workingFile).use { inp -> FileOutputStream(fd).use { out -> inp.copyTo(out) } }
                         cb?.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
                     } catch (e: Exception) { cb?.onWriteFailed(e.message) }
                 }
@@ -904,6 +1170,8 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
             printManager.print(jobName, adapter, null)
         }.onFailure { showStatus("Print failed: ${it.message}") }
     }
+
+
     fun shareCurrentPdf(context: Context) {
         viewModelScope.launch {
             val out = File(context.cacheDir, _uiState.value.fileName.ifBlank { "Document.pdf" })
@@ -953,8 +1221,8 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     fun shareCurrentPageText(context: Context) {
         viewModelScope.launch {
             val page = _uiState.value.currentPage
-            val txt = _uiState.value.extractedPagesText[page]
-                ?: withContext(Dispatchers.IO) { PdfEngine.extractAllText(workingFile).getOrNull(page).orEmpty() }
+            val txt = _uiState.value.extractedPagesText[page]?.takeIf { it.isNotBlank() }
+                ?: withContext(Dispatchers.IO) { PdfEngine.extractTextWithAiFallback(workingFile, page) }
             if (txt.isBlank()) showStatus("No readable text on Page ${page + 1}")
             else PdfEngine.shareText(context, txt, "Share Page Text via")
         }

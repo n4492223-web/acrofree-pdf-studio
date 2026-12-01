@@ -3,21 +3,25 @@ package com.acrofree.pdfstudio.engine
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Typeface
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
-import androidx.core.content.FileProvider
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.core.content.FileProvider
 import com.acrofree.pdfstudio.model.*
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.TranslateRemoteModel
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslatorOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -28,9 +32,11 @@ import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import com.tom_roush.pdfbox.util.Matrix as PdfMatrix
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.coroutines.resume
 
 object PdfEngine {
 
@@ -63,7 +69,7 @@ object PdfEngine {
             val c1 = p1.canvas
             fillPaint.color = Color.rgb(15, 29, 64); c1.drawRect(0f, 0f, 612f, 102f, fillPaint)
             fillPaint.color = Color.rgb(225, 37, 27); c1.drawRect(0f, 102f, 612f, 108f, fillPaint)
-            c1.drawText("ACROFREE PDF STUDIO", 48f, 52f, titlePaint)
+            c1.drawText("DOCCRAFT", 48f, 52f, titlePaint)
             c1.drawText("Free Android PDF Reader, Liquid Mode & Protected Editor", 48f, 78f, subPaint)
             c1.drawText("Welcome to Safe Reader Mode", 48f, 152f, headingPaint)
 
@@ -79,7 +85,7 @@ object PdfEngine {
             items.forEachIndexed { idx, line ->
                 c1.drawText(line, 48f, 192f + idx * 28f, bodyPaint)
             }
-            c1.drawText("Page 1 - AcroFree PDF Studio Sample", 48f, 755f, footerPaint)
+            c1.drawText("Page 1 - DocCraft Sample", 48f, 755f, footerPaint)
             doc.finishPage(p1)
 
             val p2 = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, 2).create())
@@ -93,7 +99,7 @@ object PdfEngine {
             }
             c2.drawText("Signature:", 48f, 360f, bodyPaint)
             c2.drawRect(48f, 375f, 348f, 465f, strokePaint)
-            c2.drawText("Page 2 - AcroFree PDF Studio Sample", 48f, 755f, footerPaint)
+            c2.drawText("Page 2 - DocCraft Sample", 48f, 755f, footerPaint)
             doc.finishPage(p2)
 
             FileOutputStream(outputFile).use { fos -> doc.writeTo(fos) }
@@ -509,7 +515,12 @@ object PdfEngine {
     }
 
     fun computeSuggestedOutlines(words: List<WordBox>): List<SuggestedOutline> {
-        if (words.isEmpty()) return emptyList()
+        if (words.isEmpty()) {
+            return listOf(
+                SuggestedOutline("Suggested Capture 1", 0.06f, 0.08f, 0.88f, 0.34f),
+                SuggestedOutline("Suggested Capture 2", 0.06f, 0.46f, 0.88f, 0.38f)
+            )
+        }
         val sorted = words.sortedBy { it.y }
         val clusters = mutableListOf<MutableList<WordBox>>()
         for (w in sorted) {
@@ -681,7 +692,7 @@ object PdfEngine {
                 val sentences = clean.split(Regex("[.!?]+")).map { it.trim() }.filter { it.isNotEmpty() }
                 "Summary: " + sentences.take(2).joinToString(". ") + if (sentences.isNotEmpty()) "." else ""
             }
-            "email" -> "Hi,\n\nSharing this key excerpt from the PDF:\n\n\"$clean\"\n\nBest regards,"
+            "email" -> "Hi,\n\nSharing this key excerpt from the PDF:\n\n$clean\n\nBest regards,"
             "bullets" -> {
                 val parts = clean.split(Regex("[.;]+")).map { it.trim() }.filter { it.isNotEmpty() }
                 parts.joinToString("\n") { "• $it" }
@@ -927,6 +938,221 @@ object PdfEngine {
                 bmp.recycle()
                 cont.resume("QR/Barcode scan failed.")
             }
+    }
+
+
+    suspend fun extractTextWithAiFallback(file: File, pageIndex: Int): String {
+        val raw = runCatching {
+            PDDocument.load(file).use { doc ->
+                if (pageIndex !in 0 until doc.numberOfPages) return@use ""
+                val stripper = PDFTextStripper()
+                stripper.startPage = pageIndex + 1
+                stripper.endPage = pageIndex + 1
+                stripper.getText(doc).trim()
+            }
+        }.getOrDefault("")
+        if (raw.isNotBlank()) return raw
+
+        // Automatic AI OCR fallback for scanned or image-only PDFs
+        return runCatching {
+            val bmp = renderPageBitmap(file, pageIndex, scale = 2.0f)
+            val baos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 90, baos)
+            bmp.recycle()
+            recognizeTextOffline(baos.toByteArray())
+        }.getOrDefault("")
+    }
+
+
+    fun extractTableOfContents(file: File): List<BookmarkItem> {
+        return runCatching {
+            PDDocument.load(file).use { doc ->
+                val outline = doc.documentCatalog.documentOutline ?: return@use emptyList()
+                val result = mutableListOf<BookmarkItem>()
+                var item = outline.firstChild
+                while (item != null && result.size < 60) {
+                    val page = item.findDestinationPage(doc)
+                    val idx = if (page != null) doc.pages.indexOf(page).coerceAtLeast(0) else 0
+                    result.add(BookmarkItem(title = item.title ?: "Section ${result.size + 1}", pageIndex = idx))
+                    item = item.nextSibling
+                }
+                result
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun convertTextOrEpubToPdf(inputBytes: ByteArray, isEpub: Boolean, destFile: File) {
+        val rawText = if (isEpub) {
+            val sb = StringBuilder()
+            java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(inputBytes)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory && (entry.name.endsWith(".html", true) || entry.name.endsWith(".xhtml", true) || entry.name.endsWith(".htm", true))) {
+                        val html = zis.readBytes().toString(Charsets.UTF_8)
+                        val plain = html.replace(Regex("<style[^>]*>[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), " ")
+                            .replace(Regex("<[^>]+>"), " ")
+                            .replace("&nbsp;", " ")
+                            .replace("&amp;", "&")
+                            .replace(Regex("[ \\t]+"), " ")
+                            .trim()
+                        if (plain.isNotBlank()) sb.append(plain).append("\n\n")
+                    }
+                    entry = zis.nextEntry
+                }
+            }
+            sb.toString().ifBlank { "Empty EPUB document." }
+        } else {
+            inputBytes.toString(Charsets.UTF_8)
+        }
+
+        val doc = android.graphics.pdf.PdfDocument()
+        try {
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(28, 32, 38); textSize = 11.5f
+            }
+            val words = rawText.replace('\r', ' ').split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val lines = mutableListOf<String>()
+            var curLine = StringBuilder()
+            for (w in words) {
+                if (curLine.length + w.length + 1 > 78) {
+                    lines.add(curLine.toString())
+                    curLine = StringBuilder(w)
+                } else {
+                    if (curLine.isNotEmpty()) curLine.append(' ')
+                    curLine.append(w)
+                }
+            }
+            if (curLine.isNotEmpty()) lines.add(curLine.toString())
+
+            val linesPerPage = 38
+            val chunks = lines.chunked(linesPerPage).ifEmpty { listOf(listOf("Empty Document")) }
+            chunks.forEachIndexed { idx, pageLines ->
+                val pInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, idx + 1).create()
+                val page = doc.startPage(pInfo)
+                page.canvas.drawColor(Color.WHITE)
+                var y = 56f
+                pageLines.forEach { ln ->
+                    page.canvas.drawText(ln, 44f, y, paint)
+                    y += 18f
+                }
+                doc.finishPage(page)
+            }
+            FileOutputStream(destFile).use { fos -> doc.writeTo(fos) }
+        } finally {
+            doc.close()
+        }
+    }
+
+    suspend fun getDownloadedLanguageCodes(): Set<String> = suspendCancellableCoroutine { cont ->
+        val manager = RemoteModelManager.getInstance()
+        manager.getDownloadedModels(TranslateRemoteModel::class.java)
+            .addOnSuccessListener { models ->
+                if (cont.isActive) cont.resume(models.map { it.language }.toSet())
+            }
+            .addOnFailureListener {
+                if (cont.isActive) cont.resume(emptySet())
+            }
+    }
+
+    suspend fun downloadLanguagePack(bcp47: String): Result<Unit> = suspendCancellableCoroutine { cont ->
+        val tag = TranslateLanguage.fromLanguageTag(bcp47)
+        if (tag == null) {
+            cont.resume(Result.failure(IllegalArgumentException("Unsupported language: $bcp47")))
+            return@suspendCancellableCoroutine
+        }
+        val model = TranslateRemoteModel.Builder(tag).build()
+        val conditions = DownloadConditions.Builder().build()
+        RemoteModelManager.getInstance().download(model, conditions)
+            .addOnSuccessListener { if (cont.isActive) cont.resume(Result.success(Unit)) }
+            .addOnFailureListener { e -> if (cont.isActive) cont.resume(Result.failure(e)) }
+    }
+
+    suspend fun deleteLanguagePack(bcp47: String): Result<Unit> = suspendCancellableCoroutine { cont ->
+        val tag = TranslateLanguage.fromLanguageTag(bcp47)
+        if (tag == null) {
+            cont.resume(Result.failure(IllegalArgumentException("Unsupported language: $bcp47")))
+            return@suspendCancellableCoroutine
+        }
+        val model = TranslateRemoteModel.Builder(tag).build()
+        RemoteModelManager.getInstance().deleteDownloadedModel(model)
+            .addOnSuccessListener { if (cont.isActive) cont.resume(Result.success(Unit)) }
+            .addOnFailureListener { e -> if (cont.isActive) cont.resume(Result.failure(e)) }
+    }
+
+    suspend fun translateTextOnDevice(
+        rawText: String,
+        sourceBcp47: String,
+        targetBcp47: String
+    ): Result<String> {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) return Result.success("")
+        if (sourceBcp47 == targetBcp47) return Result.success(clean)
+
+        val srcTag = TranslateLanguage.fromLanguageTag(sourceBcp47)
+            ?: return Result.failure(IllegalArgumentException("Unsupported source language: $sourceBcp47"))
+        val dstTag = TranslateLanguage.fromLanguageTag(targetBcp47)
+            ?: return Result.failure(IllegalArgumentException("Unsupported target language: $targetBcp47"))
+
+        val options = TranslatorOptions.Builder()
+            .setSourceLanguage(srcTag)
+            .setTargetLanguage(dstTag)
+            .build()
+        val translator = Translation.getClient(options)
+        return try {
+            val downloadOk = suspendCancellableCoroutine<Result<Unit>> { cont ->
+                val conditions = DownloadConditions.Builder().build()
+                translator.downloadModelIfNeeded(conditions)
+                    .addOnSuccessListener { if (cont.isActive) cont.resume(Result.success(Unit)) }
+                    .addOnFailureListener { e -> if (cont.isActive) cont.resume(Result.failure(e)) }
+            }
+            if (downloadOk.isFailure) {
+                return Result.failure(
+                    downloadOk.exceptionOrNull()
+                        ?: IllegalStateException("Could not download language pack. Check internet connection for first-time download.")
+                )
+            }
+
+            val paragraphs = clean.split(Regex("\n{2,}")).map { it.trim() }.filter { it.isNotEmpty() }
+            val chunks = mutableListOf<String>()
+            for (para in paragraphs) {
+                if (para.length <= 900) {
+                    chunks.add(para)
+                } else {
+                    var start = 0
+                    while (start < para.length) {
+                        val end = (start + 900).coerceAtMost(para.length)
+                        chunks.add(para.substring(start, end))
+                        start = end
+                    }
+                }
+            }
+
+            val translatedParts = mutableListOf<String>()
+            for (chunk in chunks) {
+                val res = suspendCancellableCoroutine<Result<String>> { cont ->
+                    translator.translate(chunk)
+                        .addOnSuccessListener { out -> if (cont.isActive) cont.resume(Result.success(out)) }
+                        .addOnFailureListener { e -> if (cont.isActive) cont.resume(Result.failure(e)) }
+                }
+                if (res.isFailure) return Result.failure(res.exceptionOrNull() ?: IllegalStateException("Translation failed"))
+                translatedParts.add(res.getOrDefault(""))
+            }
+            Result.success(translatedParts.joinToString("\n\n"))
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            runCatching { translator.close() }
+        }
+    }
+
+    fun exportVaultZip(vaultDir: File, outStream: java.io.OutputStream) {
+        java.util.zip.ZipOutputStream(outStream).use { zos ->
+            vaultDir.listFiles()?.filter { it.isFile }?.forEach { file ->
+                zos.putNextEntry(java.util.zip.ZipEntry(file.name))
+                file.inputStream().use { it.copyTo(zos) }
+                zos.closeEntry()
+            }
+        }
     }
 
 }

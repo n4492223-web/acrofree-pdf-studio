@@ -12,6 +12,10 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.input.pointer.PointerType
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -40,6 +45,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -70,7 +77,8 @@ fun AcroFreeScreen(
     onCompressPdfReady: (CompressionLevel) -> Unit,
     onProtectPdfReady: (String) -> Unit,
     onPickQrGalleryClick: () -> Unit,
-    onTakeQrCameraClick: () -> Unit
+    onTakeQrCameraClick: () -> Unit,
+    onBackupVaultClick: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -78,8 +86,7 @@ fun AcroFreeScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    var showShareDialog by remember { mutableStateOf(false) }
-    
+
     var showToolsSheet by remember { mutableStateOf(false) }
     var showSignDialog by remember { mutableStateOf(false) }
     var showStampDialog by remember { mutableStateOf(false) }
@@ -94,6 +101,8 @@ fun AcroFreeScreen(
     var showCompressDialog by remember { mutableStateOf(false) }
     var showProtectDialog by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
+    var showShareDialog by remember { mutableStateOf(false) }
+    var showTranslateDialog by remember { mutableStateOf(false) }
     var extractedText by remember { mutableStateOf<String?>(null) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchInput by remember { mutableStateOf("") }
@@ -160,7 +169,7 @@ fun AcroFreeScreen(
         } else if (viewModel.lockManager.canUseBiometrics(context)) {
             viewModel.lockManager.promptBiometric(
                 activity = activity,
-                title = "Unlock Me Mode Vault",
+                title = "Unlock BOSS Mode Vault",
                 subtitle = "Enter your Private Parallel Space",
                 onSuccess = { viewModel.unlockAndEnterMeMode(); showMeVaultDialog = true },
                 onError = { pinError = null; pinDialogMode = "vault_unlock" }
@@ -202,7 +211,7 @@ fun AcroFreeScreen(
                             },
                             title = { Text(state.fileName, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(start = 6.dp)) },
                             actions = {
-                            IconButton(onClick = { showShareDialog = true }) { Icon(Icons.Default.Share, "Share") }
+                                IconButton(onClick = { showShareDialog = true }) { Icon(Icons.Default.Share, "Share", tint = Color.White) }
                                 IconButton(onClick = { viewModel.undo() }, enabled = state.canUndo) { Icon(Icons.Default.Undo, "Undo", tint = Color.White) }
                                 IconButton(onClick = { viewModel.redo() }, enabled = state.canRedo) { Icon(Icons.Default.Redo, "Redo", tint = Color.White) }
                                 Button(
@@ -214,7 +223,8 @@ fun AcroFreeScreen(
                         )
                     } else {
                         // Clean Safe Reader Mode Header
-                        TopAppBar( colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF09090B), titleContentColor = Color(0xFFFAFAFA), actionIconContentColor = Color(0xFFFAFAFA), navigationIconContentColor = Color(0xFFFAFAFA)),
+                        TopAppBar(
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF09090B), titleContentColor = Color(0xFFFAFAFA), actionIconContentColor = Color(0xFFFAFAFA), navigationIconContentColor = Color(0xFFFAFAFA)),
                             navigationIcon = {
                                 IconButton(onClick = { scope.launch { drawerState.open() } }) {
                                     Icon(Icons.Default.Menu, contentDescription = "Pages & History")
@@ -223,10 +233,10 @@ fun AcroFreeScreen(
                             title = {
                                 Column {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(if (state.isInMeMode) "Me Mode" else "AcroFree", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                        Text(if (state.isInMeMode) "BOSS Mode" else "DocCraft", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                         Surface(color = (if (state.isInMeMode) accentColor else Color(0xFF059669)).copy(alpha = 0.22f), shape = RoundedCornerShape(4.dp)) {
                                             Text(
-                                                if (state.isInMeMode) "VAULT" else "SAFE READER",
+                                                if (state.isInMeMode) "BOSS VAULT" else "SAFE READER",
                                                 color = if (state.isInMeMode) Color(0xFF93C5FD) else Color(0xFF34D399),
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -238,7 +248,9 @@ fun AcroFreeScreen(
                                 }
                             },
                             actions = {
-                            IconButton(onClick = { showShareDialog = true }) { Icon(Icons.Default.Share, "Share") }
+                                IconButton(onClick = { showShareDialog = true }) {
+                                    Icon(Icons.Default.Share, "Share")
+                                }
                                 IconButton(onClick = { viewModel.toggleLiquidMode() }) {
                                     Icon(Icons.Default.WaterDrop, "Liquid Mode", tint = if (state.isLiquidMode) Color(0xFF22D3EE) else LocalContentColor.current)
                                 }
@@ -246,7 +258,7 @@ fun AcroFreeScreen(
                                     Icon(Icons.Default.Crop, "Smart Capture")
                                 }
                                 IconButton(onClick = { requestEnterMeMode() }) {
-                                    Icon(Icons.Default.Shield, "Me Mode Vault", tint = if (state.isInMeMode) accentColor else LocalContentColor.current)
+                                    Icon(Icons.Default.Shield, "BOSS Mode Vault", tint = if (state.isInMeMode) accentColor else LocalContentColor.current)
                                 }
                                 Surface(
                                     color = (if (state.isOnlineAiEnabled) Color(0xFF2563EB) else Color(0xFF3F3F46)).copy(alpha = 0.9f),
@@ -269,88 +281,121 @@ fun AcroFreeScreen(
                             }
                         )
                     }
-   Surface(tonalElevation = 4.dp) {
-                    if (state.isEditMode) {
-                        // Full Edit Mode Bottom Bar
-                        Column(modifier = Modifier.background(Color(0xFF2B1517))) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                val quickTools = listOf(
-                                    AnnotationTool.SELECT to Icons.Default.NearMe,
-                                    AnnotationTool.HIGHLIGHT to Icons.Default.BorderColor,
-                                    AnnotationTool.DRAW to Icons.Default.Edit,
-                                    AnnotationTool.TEXT to Icons.Default.Title,
-                                    AnnotationTool.STICKY_NOTE to Icons.Default.StickyNote2,
-                                    AnnotationTool.RECT to Icons.Default.CropSquare,
-                                    AnnotationTool.REDACT to Icons.Default.Block,
-                                    AnnotationTool.CHECKMARK to Icons.Default.Check
-                                )
-                                quickTools.forEach { (tool, icon) ->
-                                    FilterChip(
-                                        selected = state.activeTool == tool,
-                                        onClick = { viewModel.setActiveTool(tool) },
-                                        label = { Text(tool.label, fontSize = 11.sp) },
-                                        leadingIcon = { Icon(icon, contentDescription = tool.label, modifier = Modifier.size(15.dp)) }
-                                    )
-                                }
-                                FilterChip(selected = state.activeTool == AnnotationTool.SIGNATURE, onClick = { showSignDialog = true }, label = { Text("Sign", fontSize = 11.sp) }, leadingIcon = { Icon(Icons.Default.Draw, null, Modifier.size(15.dp)) })
-                                FilterChip(selected = state.activeTool == AnnotationTool.STAMP, onClick = { showStampDialog = true }, label = { Text("Stamp", fontSize = 11.sp) }, leadingIcon = { Icon(Icons.Default.Verified, null, Modifier.size(15.dp)) })
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    listOf(0xFFFACC15, 0xFFEF4444, 0xFF3B82F6, 0xFF22C55E, 0xFF111827).forEach { hex ->
-                                        val argb = hex.toInt()
-                                        Box(
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(argb))
-                                                .border(if (state.activeColorArgb == argb) 2.dp else 1.dp, Color.White, CircleShape)
-                                                .clickable { viewModel.setActiveColor(argb) }
-                                        )
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { viewModel.rotateCurrentPage() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.RotateRight, "Rotate", tint = Color.White, modifier = Modifier.size(18.dp)) }
-                                    Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), onClick = { requestSavePdf() }) {
-                                        Text("Save PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                    Button(colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3F3F46)), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), onClick = { showToolsSheet = true }) {
-                                        Text("Tools", fontSize = 11.sp)
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        // Clean Reader Mode Bottom Bar
+
+                    // Multi-Tab PDF Switcher
+                    if (state.openTabs.size > 1) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier.fillMaxWidth().background(Color(0xFF18181B)).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = onOpenPdfClick, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.FolderOpen, "Open", modifier = Modifier.size(19.dp)) }
-                                IconButton(onClick = { showSearchBar = !showSearchBar }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Search, "Search", modifier = Modifier.size(19.dp)) }
-                                IconButton(onClick = { viewModel.toggleReadAloud() }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.VolumeUp, "Speak", tint = if (state.isSpeaking) AcroRed else LocalContentColor.current, modifier = Modifier.size(19.dp)) }
-                                IconButton(onClick = { viewModel.cycleReadingTheme() }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Visibility, "Theme", modifier = Modifier.size(19.dp)) }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { viewModel.zoomOut() }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.ZoomOut, "Zoom Out", modifier = Modifier.size(17.dp)) }
-                                Text("${(state.zoom * 100).toInt()}%", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { viewModel.resetZoom() }.padding(horizontal = 3.dp))
-                                IconButton(onClick = { viewModel.zoomIn() }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.ZoomIn, "Zoom In", modifier = Modifier.size(17.dp)) }
-                            }                 Button(colors = ButtonDefaults.buttonColors(containerColor = accentColor), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), onClick = { showToolsSheet = true }) {
-                                Text("All Tools", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            state.openTabs.forEach { tab ->
+                                val active = tab.id == state.activeTabId
+                                Surface(
+                                    color = if (active) accentColor else Color(0xFF27272A),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.clickable { viewModel.switchTab(tab.id) }
+                                ) {
+                                    Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(tab.fileName.take(16), color = Color.White, fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                                        Text("✕", color = Color.White.copy(alpha = 0.75f), fontSize = 10.sp, modifier = Modifier.clickable { viewModel.closeTab(tab.id) })
+                                    }
+                                }
                             }
                         }
                     }
-                }
+
+                    // Secondary Top Toolbar (All Controls at Top — Zero Bottom Bar)
+                    Surface(tonalElevation = 4.dp) {
+                        if (state.isEditMode) {
+                            Column(modifier = Modifier.background(Color(0xFF2B1517))) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    val quickTools = listOf(
+                                        AnnotationTool.SELECT to Icons.Default.NearMe,
+                                        AnnotationTool.HIGHLIGHT to Icons.Default.BorderColor,
+                                        AnnotationTool.DRAW to Icons.Default.Edit,
+                                        AnnotationTool.TEXT to Icons.Default.Title,
+                                        AnnotationTool.STICKY_NOTE to Icons.Default.StickyNote2,
+                                        AnnotationTool.RECT to Icons.Default.CropSquare,
+                                        AnnotationTool.REDACT to Icons.Default.Block,
+                                        AnnotationTool.CHECKMARK to Icons.Default.Check
+                                    )
+                                    quickTools.forEach { (tool, icon) ->
+                                        FilterChip(
+                                            selected = state.activeTool == tool,
+                                            onClick = { viewModel.setActiveTool(tool) },
+                                            label = { Text(tool.label, fontSize = 11.sp) },
+                                            leadingIcon = { Icon(icon, contentDescription = tool.label, modifier = Modifier.size(14.dp)) }
+                                        )
+                                    }
+                                    FilterChip(selected = state.activeTool == AnnotationTool.SIGNATURE, onClick = { showSignDialog = true }, label = { Text("Sign", fontSize = 11.sp) }, leadingIcon = { Icon(Icons.Default.Draw, null, Modifier.size(14.dp)) })
+                                    FilterChip(selected = state.activeTool == AnnotationTool.STAMP, onClick = { showStampDialog = true }, label = { Text("Stamp", fontSize = 11.sp) }, leadingIcon = { Icon(Icons.Default.Verified, null, Modifier.size(14.dp)) })
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        listOf(0xFFFACC15, 0xFFEF4444, 0xFF3B82F6, 0xFF22C55E, 0xFF111827).forEach { hex ->
+                                            val argb = hex.toInt()
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(argb))
+                                                    .border(if (state.activeColorArgb == argb) 2.dp else 1.dp, Color.White, CircleShape)
+                                                    .clickable { viewModel.setActiveColor(argb) }
+                                            )
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { viewModel.rotateCurrentPage() }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.RotateRight, "Rotate", tint = Color.White, modifier = Modifier.size(17.dp)) }
+                                        Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp), onClick = { requestSavePdf() }) {
+                                            Text("Save PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Button(colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3F3F46)), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp), onClick = { showToolsSheet = true }) {
+                                            Text("Tools", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                IconButton(onClick = onOpenPdfClick, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.FolderOpen, "Open", modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { showSearchBar = !showSearchBar }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Search, "Search", modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { showTranslateDialog = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Translate, "Translate PDF", tint = if (state.isTranslateReaderMode) Color(0xFF34D399) else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { viewModel.toggleReadAloud() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.VolumeUp, "Speak", tint = if (state.isSpeaking) AcroRed else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { viewModel.cycleReadingTheme() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Visibility, "Theme", modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { viewModel.zoomOut() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.ZoomOut, "Zoom Out", modifier = Modifier.size(16.dp)) }
+                                Text("${(state.zoom * 100).toInt()}%", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { viewModel.resetZoom() }.padding(horizontal = 2.dp))
+                                IconButton(onClick = { viewModel.zoomIn() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.ZoomIn, "Zoom In", modifier = Modifier.size(16.dp)) }
+                                IconButton(onClick = { viewModel.toggleAutoScroll() }, modifier = Modifier.size(30.dp)) {
+                                    Icon(if (state.isAutoScrolling) Icons.Default.PauseCircle else Icons.Default.PlayCircle, "Auto Scroll", tint = if (state.isAutoScrolling) AcroRed else LocalContentColor.current, modifier = Modifier.size(18.dp))
+                                }
+                                if (state.isAutoScrolling) {
+                                    Text("${state.autoScrollSpeed}x", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AcroRed, modifier = Modifier.clickable { viewModel.cycleAutoScrollSpeed() }.padding(horizontal = 2.dp))
+                                }
+                                FilterChip(
+                                    selected = state.meConfig.showVirtualOutlines,
+                                    onClick = { viewModel.toggleSmartCaptureSuggestions() },
+                                    label = { Text(if (state.meConfig.showVirtualOutlines) "Hints: ON" else "Hints: OFF", fontSize = 10.sp) }
+                                )
+                                Button(colors = ButtonDefaults.buttonColors(containerColor = accentColor), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp), onClick = { showToolsSheet = true }) {
+                                    Text("All Tools", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
                     if (showSearchBar) {
                         Row(
                             modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -367,19 +412,163 @@ fun AcroFreeScreen(
                     }
                 }
             },
-            bottomBar = {
-           
-            }
+            bottomBar = {}
         ) { padding ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .background(MaterialTheme.colorScheme.background)
+                    .background(Brush.verticalGradient(listOf(Color(state.meConfig.wallpaper.topArgb), Color(state.meConfig.wallpaper.bottomArgb))))
                     .then(if (state.isEditMode) Modifier.border(2.dp, AcroRed.copy(alpha = 0.65f)) else Modifier)
             ) {
                 if (state.isLoading) {
                     CircularProgressIndicator(color = AcroRed, modifier = Modifier.align(Alignment.Center))
+                } else if (state.isTranslateReaderMode) {
+                    // Direct Translated PDF Reader (Hindi, English, Urdu, Bengali, Marathi, French, Telugu, Tamil)
+                    val bgColor = when (state.readingTheme) {
+                        ReadingTheme.DARK -> Color(0xFF14161A)
+                        ReadingTheme.SEPIA -> Color(0xFFF4ECD8)
+                        ReadingTheme.NORMAL -> Color.White
+                    }
+                    val txtColor = when (state.readingTheme) {
+                        ReadingTheme.DARK -> Color(0xFFE5E7EB)
+                        ReadingTheme.SEPIA -> Color(0xFF3D2F1E)
+                        ReadingTheme.NORMAL -> Color(0xFF111827)
+                    }
+                    val translatedText = state.translatedPages[state.currentPage].orEmpty()
+                    Column(modifier = Modifier.fillMaxSize().background(bgColor)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().background(Color(0xFF18181B)).padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = Color(0xFF059669).copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.clickable { showTranslateDialog = true }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.Translate, null, tint = Color(0xFF34D399), modifier = Modifier.size(14.dp))
+                                    Text(
+                                        "${state.translateSourceLang.displayName} → ${state.translateTargetLang.nativeName}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF34D399)
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { viewModel.swapTranslationLanguages() }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.SwapHoriz, "Swap Languages", tint = Color.White, modifier = Modifier.size(16.dp))
+                                }
+                                TextButton(onClick = { viewModel.adjustLiquidFontSize(-2) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                                    Text("A-", color = Color.White, fontSize = 11.sp)
+                                }
+                                TextButton(onClick = { viewModel.adjustLiquidFontSize(2) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                                    Text("A+", color = Color.White, fontSize = 11.sp)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (translatedText.isNotBlank()) {
+                                            clipboard.setText(AnnotatedString(translatedText))
+                                            viewModel.showStatus("Copied translated page")
+                                        }
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, "Copy Translation", tint = Color.White, modifier = Modifier.size(15.dp))
+                                }
+                                IconButton(onClick = { viewModel.exitTranslatedReader() }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.Close, "Exit Translator", tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+
+                        // Page-by-page navigation bar for reading the whole PDF directly in translated language
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { viewModel.setCurrentPage(state.currentPage - 1) },
+                                enabled = state.currentPage > 0,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) { Text("Prev", fontSize = 11.sp) }
+                            Text(
+                                "Page ${state.currentPage + 1} / ${state.pageCount.coerceAtLeast(1)}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = txtColor
+                            )
+                            OutlinedButton(
+                                onClick = { viewModel.setCurrentPage(state.currentPage + 1) },
+                                enabled = state.currentPage < state.pageCount - 1,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) { Text("Next", fontSize = 11.sp) }
+                        }
+
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            when {
+                                state.isTranslatingPage -> {
+                                    Column(
+                                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        CircularProgressIndicator(color = AcroRed)
+                                        Text(
+                                            "Translating Page ${state.currentPage + 1} to ${state.translateTargetLang.displayName}...",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = txtColor
+                                        )
+                                        Text(
+                                            "First-time use downloads the offline ${state.translateTargetLang.displayName} language pack (~30 MB). Future translations work 100% offline.",
+                                            fontSize = 11.sp,
+                                            color = txtColor.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                }
+                                !state.translateError.isNullOrBlank() -> {
+                                    Column(
+                                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(state.translateError!!, color = AcroRed, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Button(
+                                            colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                                            onClick = { viewModel.translateCurrentPage(state.currentPage, forceRefresh = true) }
+                                        ) { Text("Retry Translation") }
+                                    }
+                                }
+                                else -> {
+                                    CompositionLocalProvider(
+                                        LocalLayoutDirection provides if (state.translateTargetLang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                                    ) {
+                                        SelectionContainer {
+                                            Column(
+                                                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Text(
+                                                    text = translatedText.ifBlank { "Tap Retry to translate this page." },
+                                                    color = txtColor,
+                                                    fontSize = state.liquidFontSize.sp,
+                                                    lineHeight = (state.liquidFontSize * 1.55f).sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } else if (state.isLiquidMode) {
                     // Liquid Mode Reflowable Reader
                     val bgColor = when (state.readingTheme) {
@@ -416,6 +605,13 @@ fun AcroFreeScreen(
                     val screenWidthDp = LocalConfiguration.current.screenWidthDp
                     val targetPageWidth: Dp = ((screenWidthDp - 24).coerceAtLeast(240) * state.zoom).dp
                     val hScrollState = rememberScrollState()
+                    val vListState = rememberLazyListState()
+                    LaunchedEffect(state.isAutoScrolling, state.autoScrollSpeed) {
+                        while (state.isAutoScrolling) {
+                            vListState.scrollBy(2.2f * state.autoScrollSpeed)
+                            delay(16L)
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -431,6 +627,7 @@ fun AcroFreeScreen(
                             .horizontalScroll(hScrollState, enabled = state.zoom > 1.02f)
                     ) {
                         LazyColumn(
+                            state = vListState,
                             modifier = Modifier.widthIn(min = screenWidthDp.dp).fillMaxHeight(),
                             contentPadding = PaddingValues(12.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -489,18 +686,6 @@ fun AcroFreeScreen(
     }
 
     // Dialogs & Bottom Sheets
-    if (showShareDialog) {
-        ShareOptionsDialog(
-            fileName = state.fileName,
-            currentPage = state.currentPage,
-            onDismiss = { showShareDialog = false },
-            onSharePdf = { viewModel.shareCurrentPdf(context) },
-            onShareCompressed = { viewModel.shareCompressedPdf(context) },
-            onShareProtected = { pwd -> viewModel.shareProtectedPdf(context, pwd) },
-            onSharePagePng = { viewModel.shareCurrentPageAsPng(context) },
-            onSharePageText = { viewModel.shareCurrentPageText(context) }
-        )
-    }
     if (showToolsSheet) {
         AllToolsBottomSheet(
             isEditMode = state.isEditMode,
@@ -522,6 +707,7 @@ fun AcroFreeScreen(
             onStamp = { showToolsSheet = false; showStampDialog = true },
             onWatermark = { showToolsSheet = false; showWatermarkDialog = true },
             onHeaderFooter = { showToolsSheet = false; showHeaderFooterDialog = true },
+            onTranslatePdf = { showToolsSheet = false; showTranslateDialog = true },
             onExtractText = { showToolsSheet = false; viewModel.extractAllTextAsync { extractedText = it } },
             onExportPng = { showToolsSheet = false; onExportPngClick() },
             onCompressPdf = { showToolsSheet = false; showCompressDialog = true },
@@ -536,8 +722,8 @@ fun AcroFreeScreen(
         val isSetup = mode == "edit_setup" || mode == "vault_setup"
         val title = when (mode) {
             "edit_setup" -> "Set 4-Digit Edit Lock PIN"
-            "vault_setup" -> "Create Me Mode Vault PIN"
-            "vault_unlock" -> "Unlock Me Mode Vault"
+            "vault_setup" -> "Create BOSS Mode Vault PIN"
+            "vault_unlock" -> "Unlock BOSS Mode Vault"
             "save_unlock" -> "Confirm Save with PIN"
             else -> "Unlock Edit Mode"
         }
@@ -617,6 +803,7 @@ fun AcroFreeScreen(
             onDeleteVaultFile = { path -> viewModel.deleteFromVault(path) },
             onImportToVault = { showMeVaultDialog = false; onImportToVaultClick() },
             onOpenAnyPdfInMeMode = { showMeVaultDialog = false; onOpenAnyPdfInMeModeClick() },
+            onBackupVault = { showMeVaultDialog = false; onBackupVaultClick() },
             onOpenHistory = { h -> showMeVaultDialog = false; viewModel.openHistoryEntry(h) },
             onUpdateConfig = { cfg -> viewModel.updateMeConfig(cfg) }
         )
@@ -672,6 +859,37 @@ fun AcroFreeScreen(
                 viewModel.updateOnlineAiSettings(true, acc)
             },
             onToggleOnline = { on -> viewModel.updateOnlineAiSettings(on, state.geminiApiKey) }
+        )
+    }
+
+    if (showTranslateDialog) {
+        LaunchedEffect(Unit) { viewModel.refreshDownloadedLanguagePacks() }
+        TranslatePickerDialog(
+            currentSource = state.translateSourceLang,
+            currentTarget = state.translateTargetLang,
+            downloadedCodes = state.downloadedLanguageCodes,
+            downloadingCodes = state.downloadingLanguageCodes,
+            onDismiss = { showTranslateDialog = false },
+            onDownloadPack = { lang -> viewModel.downloadLanguagePack(lang) },
+            onDeletePack = { lang -> viewModel.deleteLanguagePack(lang) },
+            onDownloadAllPacks = { viewModel.downloadAllLanguagePacks() },
+            onStartTranslate = { src, dst ->
+                showTranslateDialog = false
+                viewModel.openTranslatedReader(src, dst)
+            }
+        )
+    }
+
+    if (showShareDialog) {
+        ShareOptionsDialog(
+            fileName = state.fileName,
+            currentPageNumber = state.currentPage + 1,
+            onDismiss = { showShareDialog = false },
+            onSharePdf = { showShareDialog = false; viewModel.shareCurrentPdf(context) },
+            onShareCompressedPdf = { showShareDialog = false; viewModel.shareCompressedPdf(context) },
+            onShareProtectedPdf = { pw -> showShareDialog = false; viewModel.shareProtectedPdf(context, pw) },
+            onSharePageImage = { showShareDialog = false; viewModel.shareCurrentPageAsPng(context) },
+            onSharePageText = { showShareDialog = false; viewModel.shareCurrentPageText(context) }
         )
     }
 
@@ -738,7 +956,7 @@ private fun PdfPageCard(
         ReadingTheme.SEPIA -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(0.95f,0f,0f,0f,12f, 0f,0.90f,0f,0f,8f, 0f,0f,0.78f,0f,0f, 0f,0f,0f,1f,0f)))
     }
 
-    Card(elevation = CardDefaults.cardElevation(defaultElevation = 6.dp), modifier = Modifier.width(pageWidth)) {
+    Card(shape = RoundedCornerShape(8.dp), elevation = CardDefaults.cardElevation(defaultElevation = 8.dp), modifier = Modifier.width(pageWidth)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -783,6 +1001,7 @@ private fun PdfPageCard(
                         detectDragGestures(
                             onDragStart = { start -> dragStart = start; dragCurrent = start; drawPoints.clear(); drawPoints.add(NormPoint(start.x / boxSize.width, start.y / boxSize.height)) },
                             onDrag = { change, _ ->
+                                if (state.meConfig.stylusOnlyDraw && change.type != PointerType.Stylus) return@detectDragGestures
                                 change.consume(); dragCurrent = change.position
                                 if (state.activeTool == AnnotationTool.DRAW) drawPoints.add(NormPoint(change.position.x / boxSize.width, change.position.y / boxSize.height))
                             },
@@ -876,7 +1095,7 @@ private fun DrawerSidebarContent(
     var selectedTab by remember { mutableStateOf(0) }
     val hist = if (state.isInMeMode) state.meHistory else state.normalHistory
     Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        Text(if (state.isInMeMode) "Me Mode Navigation" else "Navigation & History", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 8.dp))
+        Text(if (state.isInMeMode) "BOSS Mode Navigation" else "Navigation & History", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 8.dp))
         TabRow(selectedTabIndex = selectedTab) {
             Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Pages", fontSize = 11.sp) })
             Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("History", fontSize = 11.sp) })

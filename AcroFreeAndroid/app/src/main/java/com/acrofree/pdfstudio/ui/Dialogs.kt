@@ -64,6 +64,7 @@ fun AllToolsBottomSheet(
     onStamp: () -> Unit,
     onWatermark: () -> Unit,
     onHeaderFooter: () -> Unit,
+    onTranslatePdf: () -> Unit,
     onExtractText: () -> Unit,
     onExportPng: () -> Unit,
     onCompressPdf: () -> Unit,
@@ -85,9 +86,10 @@ fun AllToolsBottomSheet(
                     Text("100% FREE", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                 }
             }
-            ToolSheetRow(Icons.Default.Shield, if (isInMeMode) "Me Mode Vault & Customizer" else "Enter Me Mode (Private Vault)", "Separate PIN, Hidden PDFs & Samsung-style UI", onOpenMeMode)
+            ToolSheetRow(Icons.Default.Shield, if (isInMeMode) "BOSS Mode Vault & Customizer" else "Enter BOSS Mode (Private Vault)", "Separate PIN, Hidden PDFs & Samsung-style UI", onOpenMeMode)
             ToolSheetRow(Icons.Default.CameraAlt, "Photo / Camera to PDF", "Enhanced Scan or AI Editable Font + Review Mode", onPhotoToPdf)
             ToolSheetRow(Icons.Default.Lock, "Edit & Save PIN Lock (${if (isEditLockEnabled) "ON" else "OFF"})", "4-Digit PIN & Biometric protection for edits", onSecurityLock)
+            ToolSheetRow(Icons.Default.Translate, "Translate & Read PDF", "Read directly in Hindi, English, Urdu, Bengali, Marathi, French, Telugu & Tamil", onTranslatePdf)
             ToolSheetRow(Icons.Default.AutoAwesome, "AI Mode: ${if (isOnlineAiEnabled) "Online Gemini" else "Built-in Offline"}", "Toggle Internet Gemini AI for enhanced redrafting", onOnlineAiSettings)
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             ToolSheetRow(Icons.Default.GridView, "Organize Pages", "Reorder, rotate, duplicate, delete, insert blank", onOrganize)
@@ -596,6 +598,7 @@ fun MeModeVaultDialog(
     onDeleteVaultFile: (String) -> Unit,
     onImportToVault: () -> Unit,
     onOpenAnyPdfInMeMode: () -> Unit,
+    onBackupVault: () -> Unit,
     onOpenHistory: (HistoryEntry) -> Unit,
     onUpdateConfig: (MeModeConfig) -> Unit
 ) {
@@ -606,7 +609,7 @@ fun MeModeVaultDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Me Mode Vault", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("BOSS Mode Vault", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 TextButton(onClick = onLockNow) { Text("Lock Now", color = AcroRed, fontSize = 12.sp) }
             }
         },
@@ -629,8 +632,13 @@ fun MeModeVaultDialog(
                             Spacer(Modifier.width(6.dp))
                             Text("Open Any PDF from Device", fontSize = 12.sp)
                         }
+                        OutlinedButton(onClick = onBackupVault, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.CloudUpload, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Backup Vault to Drive / Storage (.zip)", fontSize = 12.sp)
+                        }
                         if (state.vaultFiles.isEmpty()) {
-                            Text("No hidden PDFs yet. Import private PDFs here—they are invisible outside Me Mode.", fontSize = 12.sp, color = Color.Gray)
+                            Text("No hidden PDFs yet. Import private PDFs here—they are invisible outside BOSS Mode.", fontSize = 12.sp, color = Color.Gray)
                         } else {
                             state.vaultFiles.forEach { vf ->
                                 Row(
@@ -648,7 +656,7 @@ fun MeModeVaultDialog(
                     }
                     1 -> {
                         if (state.meHistory.isEmpty()) {
-                            Text("No private reading history yet.", fontSize = 12.sp, color = Color.Gray)
+                            Text("No BOSS Mode reading history yet.", fontSize = 12.sp, color = Color.Gray)
                         } else {
                             state.meHistory.forEach { h ->
                                 Row(
@@ -686,23 +694,55 @@ fun MeModeVaultDialog(
                                 )
                             }
                         }
+                        Text("Workspace Wallpaper", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            WorkspaceWallpaper.entries.take(3).forEach { wp ->
+                                FilterChip(
+                                    selected = draftCfg.wallpaper == wp,
+                                    onClick = { draftCfg = draftCfg.copy(wallpaper = wp) },
+                                    label = { Text(wp.label, fontSize = 9.sp) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            WorkspaceWallpaper.entries.drop(3).forEach { wp ->
+                                FilterChip(
+                                    selected = draftCfg.wallpaper == wp,
+                                    onClick = { draftCfg = draftCfg.copy(wallpaper = wp) },
+                                    label = { Text(wp.label, fontSize = 9.sp) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        Text("UI Font Style", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            UiFontStyle.entries.forEach { fs ->
+                                FilterChip(
+                                    selected = draftCfg.uiFontStyle == fs,
+                                    onClick = { draftCfg = draftCfg.copy(uiFontStyle = fs) },
+                                    label = { Text(fs.name, fontSize = 10.sp) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                             Text("Dark Interface", fontSize = 12.sp)
                             Switch(checked = draftCfg.isDarkUi, onCheckedChange = { draftCfg = draftCfg.copy(isDarkUi = it) })
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text("One-Handed Bottom Bar", fontSize = 12.sp)
-                            Switch(checked = draftCfg.oneHandedBottomBar, onCheckedChange = { draftCfg = draftCfg.copy(oneHandedBottomBar = it) })
+                            Text("Stylus Palm Rejection (Pen-Only Draw)", fontSize = 12.sp)
+                            Switch(checked = draftCfg.stylusOnlyDraw, onCheckedChange = { draftCfg = draftCfg.copy(stylusOnlyDraw = it) })
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text("Virtual Capture Outlines", fontSize = 12.sp)
+                            Text("Smart Capture Suggestions", fontSize = 12.sp)
                             Switch(checked = draftCfg.showVirtualOutlines, onCheckedChange = { draftCfg = draftCfg.copy(showVirtualOutlines = it) })
                         }
                         Button(
                             colors = ButtonDefaults.buttonColors(containerColor = Color(draftCfg.accentColorArgb)),
                             onClick = { onUpdateConfig(draftCfg) },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Apply Me Mode Style") }
+                        ) { Text("Apply BOSS Mode Theme") }
                     }
                 }
             }
@@ -1063,87 +1103,50 @@ fun QrScannerDialog(
 @Composable
 fun ShareOptionsDialog(
     fileName: String,
-    currentPage: Int,
+    currentPageNumber: Int,
     onDismiss: () -> Unit,
     onSharePdf: () -> Unit,
-    onShareCompressed: () -> Unit,
-    onShareProtected: (String) -> Unit,
-    onSharePagePng: () -> Unit,
+    onShareCompressedPdf: () -> Unit,
+    onShareProtectedPdf: (String) -> Unit,
+    onSharePageImage: () -> Unit,
     onSharePageText: () -> Unit
 ) {
     var showPasswordInput by remember { mutableStateOf(false) }
-    var password by remember { mutableStateOf("") }
+    var sharePassword by remember { mutableStateOf("") }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Share Document", fontWeight = FontWeight.Bold) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Share, contentDescription = null, tint = AcroRed)
+                Text("Share Document", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    fileName.ifBlank { "Document.pdf" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (!showPasswordInput) {
-                    OutlinedButton(
-                        onClick = { onSharePdf(); onDismiss() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Share PDF")
-                    }
-                    OutlinedButton(
-                        onClick = { onShareCompressed(); onDismiss() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Share Compressed PDF")
-                    }
-                    OutlinedButton(
-                        onClick = { showPasswordInput = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Share Password-Protected PDF")
-                    }
-                    OutlinedButton(
-                        onClick = { onSharePagePng(); onDismiss() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Share Page ${currentPage + 1} as Image (PNG)")
-                    }
-                    OutlinedButton(
-                        onClick = { onSharePageText(); onDismiss() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Share Page ${currentPage + 1} as Text")
-                    }
-                } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(fileName, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), maxLines = 1)
+                if (showPasswordInput) {
                     OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("PDF Password") },
+                        value = sharePassword,
+                        onValueChange = { sharePassword = it },
+                        label = { Text("Set Password to Encrypt & Share") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedButton(
-                            onClick = { showPasswordInput = false },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Back") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { showPasswordInput = false }, modifier = Modifier.weight(1f)) { Text("Back") }
                         Button(
                             colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
-                            onClick = { onShareProtected(password); onDismiss() },
-                            enabled = password.isNotBlank(),
+                            onClick = { onShareProtectedPdf(sharePassword) },
                             modifier = Modifier.weight(1f)
-                        ) { Text("Share") }
+                        ) { Text("Encrypt & Share") }
                     }
+                } else {
+                    ToolSheetRow(Icons.Default.PictureAsPdf, "Share PDF", "Send full PDF via WhatsApp, Gmail, Drive", onSharePdf)
+                    ToolSheetRow(Icons.Default.Compress, "Share Compressed PDF", "Reduce size first for fast WhatsApp/email", onShareCompressedPdf)
+                    ToolSheetRow(Icons.Default.VpnKey, "Share Password-Protected PDF", "Encrypt with a password before sharing", { showPasswordInput = true })
+                    ToolSheetRow(Icons.Default.Image, "Share Page $currentPageNumber as Image (PNG)", "Send current page as a crisp image", onSharePageImage)
+                    ToolSheetRow(Icons.Default.TextFields, "Share Page $currentPageNumber as Text", "Send extracted text to Mail, Notes, or Chat", onSharePageText)
                 }
             }
         },
@@ -1152,3 +1155,175 @@ fun ShareOptionsDialog(
     )
 }
 
+
+@Composable
+fun TranslatePickerDialog(
+    currentSource: AppTranslateLanguage,
+    currentTarget: AppTranslateLanguage,
+    downloadedCodes: Set<String>,
+    downloadingCodes: Set<String>,
+    onDismiss: () -> Unit,
+    onDownloadPack: (AppTranslateLanguage) -> Unit,
+    onDeletePack: (AppTranslateLanguage) -> Unit,
+    onDownloadAllPacks: () -> Unit,
+    onStartTranslate: (AppTranslateLanguage, AppTranslateLanguage) -> Unit
+) {
+    var activeTab by remember { mutableStateOf(0) } // 0=Translate, 1=Offline Packs
+    var source by remember { mutableStateOf(currentSource) }
+    var target by remember { mutableStateOf(currentTarget) }
+    val langs = AppTranslateLanguage.entries
+    val installedCount = langs.count { downloadedCodes.contains(it.bcp47) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Translate, contentDescription = null, tint = AcroRed)
+                Text("Translate & Offline Packs", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(
+                        selected = activeTab == 0,
+                        onClick = { activeTab = 0 },
+                        label = { Text("Translate PDF", fontSize = 11.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = activeTab == 1,
+                        onClick = { activeTab = 1 },
+                        label = { Text("Offline Packs ($installedCount/${langs.size})", fontSize = 11.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (activeTab == 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("PDF Language (From)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { val tmp = source; source = target; target = tmp }) {
+                            Icon(Icons.Default.SwapHoriz, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Swap", fontSize = 11.sp)
+                        }
+                    }
+                    langs.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            pair.forEach { lang ->
+                                val ready = downloadedCodes.contains(lang.bcp47)
+                                FilterChip(
+                                    selected = source == lang,
+                                    onClick = { source = lang },
+                                    label = {
+                                        Text(
+                                            "${if (ready) "✓ " else ""}${lang.displayName} (${lang.nativeName})",
+                                            fontSize = 10.sp,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 2.dp))
+                    Text("Read In (To)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    langs.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            pair.forEach { lang ->
+                                val ready = downloadedCodes.contains(lang.bcp47)
+                                FilterChip(
+                                    selected = target == lang,
+                                    onClick = { target = lang },
+                                    label = {
+                                        Text(
+                                            "${if (ready) "✓ " else ""}${lang.displayName} (${lang.nativeName})",
+                                            fontSize = 10.sp,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        "Pre-download language packs once (~30 MB each) so all 8 languages translate instantly with zero internet.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                    )
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                        enabled = downloadingCodes.isEmpty() && installedCount < langs.size,
+                        onClick = onDownloadAllPacks,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (installedCount == langs.size) "All 8 Offline Packs Installed ✓"
+                            else if (downloadingCodes.isNotEmpty()) "Downloading Packs..."
+                            else "Download All ${langs.size - installedCount} Missing Packs",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    langs.forEach { lang ->
+                        val isDownloaded = downloadedCodes.contains(lang.bcp47)
+                        val isDownloading = downloadingCodes.contains(lang.bcp47)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.Gray.copy(alpha = 0.1f))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${lang.displayName} (${lang.nativeName})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    when {
+                                        isDownloading -> "Downloading..."
+                                        isDownloaded -> "Offline Ready"
+                                        else -> "Not downloaded"
+                                    },
+                                    fontSize = 10.sp,
+                                    color = if (isDownloaded) Color(0xFF34D399) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                            }
+                            when {
+                                isDownloading -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = AcroRed)
+                                isDownloaded -> TextButton(onClick = { onDeletePack(lang) }) {
+                                    Text("Remove", color = AcroRed, fontSize = 11.sp)
+                                }
+                                else -> OutlinedButton(
+                                    onClick = { onDownloadPack(lang) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Download", fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (activeTab == 0) {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                    onClick = { onStartTranslate(source, target) }
+                ) { Text("Translate & Read") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}

@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "AcroFreeAndroid"
+rootProject.name = "DocCraft"
 include(":app")

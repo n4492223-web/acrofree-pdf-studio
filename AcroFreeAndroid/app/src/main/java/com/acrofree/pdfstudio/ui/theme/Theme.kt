@@ -7,17 +7,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 val AcroRed = Color(0xFFE1251B)
-val AcroDarkChrome = Color(0xFF242424)
-val AcroDarkSurface = Color(0xFF1C1C1C)
-val AcroWorkspaceDark = Color(0xFF323639)
+val ObsidianChrome = Color(0xFF09090B)
+val ExecutiveSlate = Color(0xFF1E1E1E)
+val ObsidianCanvas = Color(0xFF000000)
 
 private val DarkColors = darkColorScheme(
     primary = AcroRed,
     onPrimary = Color.White,
-    surface = AcroDarkChrome,
-    background = AcroWorkspaceDark,
-    onSurface = Color(0xFFF3F4F6),
-    onBackground = Color(0xFFF3F4F6)
+    surface = ObsidianChrome,
+    surfaceVariant = ExecutiveSlate,
+    background = ObsidianCanvas,
+    onSurface = Color(0xFFFAFAFA),
+    onBackground = Color(0xFFFAFAFA)
 )
 
 private val LightColors = lightColorScheme(

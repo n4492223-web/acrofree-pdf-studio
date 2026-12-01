@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -39,7 +40,7 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
-        registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        ContextCompat.registerReceiver(this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
 
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStop(owner: LifecycleOwner) {
@@ -82,12 +83,13 @@ class MainActivity : FragmentActivity() {
             val protectSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.protectCurrentPdfToUri(pendingProtectPassword, it) } }
             val qrGalleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { viewModel.scanQrFromUri(it) } }
             val qrCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) pendingQrCamUri?.let { viewModel.scanQrFromUri(it) } }
+            val vaultBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> suppressAutoLockForPicker = false; uri?.let { viewModel.backupVaultToUri(it) } }
 
             AcroFreeTheme(darkTheme = state.meConfig.isDarkUi) {
                 AcroFreeScreen(
                     activity = this,
                     viewModel = viewModel,
-                    onOpenPdfClick = { openPdfLauncher.launch(arrayOf("application/pdf")) },
+                    onOpenPdfClick = { openPdfLauncher.launch(arrayOf("application/pdf", "text/plain", "application/epub+zip")) },
                     onSavePdfClick = { savePdfLauncher.launch(state.fileName.removeSuffix(".pdf") + "_edited.pdf") },
                     onMergePdfsClick = { mergePdfsLauncher.launch(arrayOf("application/pdf")) },
                     onSplitRangeReady = { range -> pendingSplitRange = range; splitSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_extracted.pdf") },
@@ -105,6 +107,7 @@ class MainActivity : FragmentActivity() {
                     onCompressPdfReady = { lvl -> pendingCompressLevel = lvl; compressSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_compressed.pdf") },
                     onProtectPdfReady = { pw -> pendingProtectPassword = pw; protectSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_protected.pdf") },
                     onPickQrGalleryClick = { qrGalleryLauncher.launch("image/*") },
+                    onBackupVaultClick = { suppressAutoLockForPicker = true; vaultBackupLauncher.launch("DocCraft_BOSS_Vault_Backup.zip") },
                     onTakeQrCameraClick = {
                         val f = File(cacheDir, "qr_${System.currentTimeMillis()}.jpg")
                         val u = FileProvider.getUriForFile(this, "${packageName}.fileprovider", f)
