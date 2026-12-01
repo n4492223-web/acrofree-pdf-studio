@@ -91,6 +91,7 @@ class VaultAndHistoryManager(private val context: Context) {
             put("surfaceBgArgb", cfg.surfaceBgArgb)
             put("stylusOnlyDraw", cfg.stylusOnlyDraw)
             put("volumeKeyPaging", cfg.volumeKeyPaging)
+            put("isBasicMode", cfg.isBasicMode)
             put("isOnlineAiEnabled", cfg.isOnlineAiEnabled)
             put("geminiApiKey", cfg.geminiApiKey)
             put("pinnedReaderTools", JSONArray(cfg.pinnedReaderTools))
@@ -118,6 +119,7 @@ class VaultAndHistoryManager(private val context: Context) {
                 stylusOnlyDraw = o.optBoolean("stylusOnlyDraw", false),
                 volumeKeyPaging = o.optBoolean("volumeKeyPaging", false),
                 pinnedReaderTools = readerList,
+                isBasicMode = o.optBoolean("isBasicMode", false),
                 pinnedEditTools = editList,
                 isOnlineAiEnabled = o.optBoolean("isOnlineAiEnabled", false),
                 geminiApiKey = o.optString("geminiApiKey", "")
