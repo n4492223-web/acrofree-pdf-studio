@@ -684,7 +684,7 @@ object PdfEngine {
             "email" -> "Hi,\n\nSharing this key excerpt from the PDF:\n\n\"$clean\"\n\nBest regards,"
             "bullets" -> {
                 val parts = clean.split(Regex("[.;]+")).map { it.trim() }.filter { it.isNotEmpty() }
-                parts.joinToStrin("\n") { "• $it" }g
+                parts.joinToString("\n") { "• $it" }
             }
             else -> clean
         }
