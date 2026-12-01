@@ -159,6 +159,7 @@ data class MeModeConfig(
     val surfaceBgArgb: Int = 0xFF1B1D22.toInt(),
     val stylusOnlyDraw: Boolean = false,
     val volumeKeyPaging: Boolean = false,
+    val isBasicMode: Boolean = false,
     val pinnedReaderTools: List<String> = listOf("Liquid", "Capture", "Search", "Speak", "Theme"),
     val pinnedEditTools: List<String> = listOf("Highlight", "Draw", "Add Text", "Redact", "Sign", "Stamp")
 )
