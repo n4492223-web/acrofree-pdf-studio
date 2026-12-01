@@ -34,10 +34,12 @@ class LockManager(context: Context) {
         prefs.getString("vault_pin_hash", null) == sha256("acro_vault_" + pin)
 
     fun canUseBiometrics(context: Context): Boolean {
-        val bm = BiometricManager.from(context)
+        return try {
+            val bm = BiometricManager.from(context)
         return bm.canAuthenticate(
             BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
         ) == BiometricManager.BIOMETRIC_SUCCESS
+    } catch (_: Throwable) { false }
     }
 
     fun promptBiometric(
@@ -47,18 +49,19 @@ class LockManager(context: Context) {
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
-        val executor = ContextCompat.getMainExecutor(activity)
+        try { if (activity.isFinishing || activity.isDestroyed) { runCatching { onError("Use 4-Digit PIN") }; return }
+            val executor = ContextCompat.getMainExecutor(activity)
         val prompt = BiometricPrompt(
             activity,
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     super.onAuthenticationSucceeded(result)
-                    onSuccess()
+                    runCatching { onSuccess() }
                 }
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     super.onAuthenticationError(errorCode, errString)
-                    onError(errString.toString())
+                    runCatching { onError(errString.toString()) }
                 }
             }
         )
@@ -71,6 +74,7 @@ class LockManager(context: Context) {
             )
             .build()
         prompt.authenticate(info)
+    } catch (_: Throwable) { runCatching { onError("Biometric unavailable — enter your 4-Digit PIN") } }
     }
 
     private fun sha256(input: String): String {
