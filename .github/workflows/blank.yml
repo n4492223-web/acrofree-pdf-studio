@@ -5,6 +5,9 @@ on:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -37,3 +40,11 @@ jobs:
           name: AcroFree-Debug-APK
           path: "**/app/build/outputs/apk/debug/app-debug.apk"
           if-no-files-found: error
+
+      - name: Publish Direct APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK_PATH=$(find . -name "app-debug.apk" | head -n 1)
+          gh release delete latest-apk --yes || true
+          gh release create latest-apk "$APK_PATH#AcroFree-v2.0.apk" --title "AcroFree PDF Studio v2.0" --notes "Direct installable Android APK (100% Free)"
