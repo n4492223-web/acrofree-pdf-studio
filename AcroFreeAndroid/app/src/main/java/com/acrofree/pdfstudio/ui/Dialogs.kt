@@ -1059,3 +1059,96 @@ fun QrScannerDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }
+
+@Composable
+fun ShareOptionsDialog(
+    fileName: String,
+    currentPage: Int,
+    onDismiss: () -> Unit,
+    onSharePdf: () -> Unit,
+    onShareCompressed: () -> Unit,
+    onShareProtected: (String) -> Unit,
+    onSharePagePng: () -> Unit,
+    onSharePageText: () -> Unit
+) {
+    var showPasswordInput by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Share Document", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    fileName.ifBlank { "Document.pdf" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!showPasswordInput) {
+                    OutlinedButton(
+                        onClick = { onSharePdf(); onDismiss() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Share PDF")
+                    }
+                    OutlinedButton(
+                        onClick = { onShareCompressed(); onDismiss() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Share Compressed PDF")
+                    }
+                    OutlinedButton(
+                        onClick = { showPasswordInput = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Share Password-Protected PDF")
+                    }
+                    OutlinedButton(
+                        onClick = { onSharePagePng(); onDismiss() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Share Page ${currentPage + 1} as Image (PNG)")
+                    }
+                    OutlinedButton(
+                        onClick = { onSharePageText(); onDismiss() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Share Page ${currentPage + 1} as Text")
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("PDF Password") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = { showPasswordInput = false },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Back") }
+                        Button(
+                            colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                            onClick = { onShareProtected(password); onDismiss() },
+                            enabled = password.isNotBlank(),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Share") }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
