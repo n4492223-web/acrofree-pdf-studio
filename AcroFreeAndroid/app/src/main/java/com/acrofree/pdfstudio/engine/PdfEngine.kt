@@ -10,16 +10,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import androidx.core.content.FileProvider
-import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Typeface
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
-import androidx.core.content.FileProviderFactory
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -327,9 +318,7 @@ object PdfEngine {
                 if (found == -1) break
                 val start = (found - 24).coerceAtLeast(0)
                 val end = (found + q.length + 36).coerceAtMost(text.length)
-                matches.add(SearchMatch(idx, text.substring(start, end).replace('
-', ' ').replace('
-', ' ')))
+                matches.add(SearchMatch(idx, text.substring(start, end).replace('\n', ' ').replace('\r', ' ')))
                 pos = found + q.length
             }
         }
@@ -617,8 +606,7 @@ object PdfEngine {
                     val bodyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                         color = Color.rgb(42, 46, 56); textSize = 11.5f; typeface = tf
                     }
-                    val lines = draft.ocrText.ifBlank { "Document Page $pageNum" }.split('
-')
+                    val lines = draft.ocrText.ifBlank { "Document Page $pageNum" }.split('\n')
                     var y = 64f
                     lines.forEachIndexed { li, line ->
                         if (y < 750f) {
@@ -665,25 +653,17 @@ object PdfEngine {
     }
 
     fun aiRedraftText(rawText: String, tone: String): String {
-        val clean = rawText.trim().replace('
-', ' ')
+        val clean = rawText.trim().replace('\n', ' ')
         if (clean.isEmpty()) return ""
         return when (tone) {
             "summary" -> {
                 val sentences = clean.split(Regex("[.!?]+")).map { it.trim() }.filter { it.isNotEmpty() }
                 "Summary: " + sentences.take(2).joinToString(". ") + if (sentences.isNotEmpty()) "." else ""
             }
-            "email" -> "Hi,
-
-Sharing this key excerpt from the PDF:
-
-"$clean"
-
-Best regards,"
+            "email" -> "Hi,\n\nSharing this key excerpt from the PDF:\n\n$clean\n\nBest regards,"
             "bullets" -> {
                 val parts = clean.split(Regex("[.;]+")).map { it.trim() }.filter { it.isNotEmpty() }
-                parts.joinToString("
-") { "• $it" }
+                parts.joinToString("\n") { "• $it" }
             }
             else -> clean
         }
