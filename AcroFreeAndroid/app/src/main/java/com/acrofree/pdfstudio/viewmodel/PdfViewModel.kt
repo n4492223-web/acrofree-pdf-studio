@@ -904,6 +904,61 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
             printManager.print(jobName, adapter, null)
         }.onFailure { showStatus("Print failed: ${it.message}") }
     }
+    fun shareCurrentPdf(context: Context) {
+        viewModelScope.launch {
+            val out = File(context.cacheDir, _uiState.value.fileName.ifBlank { "Document.pdf" })
+            withContext(Dispatchers.IO) {
+                val state = _uiState.value
+                if (state.annotations.isNotEmpty() || state.watermark != null || state.headerFooter != null || state.pageRotations.isNotEmpty()) {
+                    PdfEngine.saveEditedPdf(workingFile, out, state.annotations, state.pageRotations, state.watermark, state.headerFooter, state.metadata)
+                } else {
+                    workingFile.copyTo(out, overwrite = true)
+                }
+            }
+            PdfEngine.shareFile(context, out, "application/pdf", "Share PDF via")
+        }
+    }
+
+    fun shareCompressedPdf(context: Context, level: CompressionLevel = CompressionLevel.MEDIUM) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val out = File(context.cacheDir, _uiState.value.fileName.removeSuffix(".pdf") + "_compressed.pdf")
+            withContext(Dispatchers.IO) { PdfEngine.compressPdf(workingFile, level, out) }
+            _uiState.update { it.copy(isLoading = false) }
+            PdfEngine.shareFile(context, out, "application/pdf", "Share Compressed PDF via")
+        }
+    }
+
+    fun shareProtectedPdf(context: Context, password: String) {
+        if (password.isBlank()) { showStatus("Enter a password"); return }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val out = File(context.cacheDir, _uiState.value.fileName.removeSuffix(".pdf") + "_protected.pdf")
+            withContext(Dispatchers.IO) { PdfEngine.protectPdfWithPassword(workingFile, password, out) }
+            _uiState.update { it.copy(isLoading = false) }
+            PdfEngine.shareFile(context, out, "application/pdf", "Share Password-Protected PDF via")
+        }
+    }
+
+    fun shareCurrentPageAsPng(context: Context) {
+        viewModelScope.launch {
+            val page = _uiState.value.currentPage
+            val rot = _uiState.value.pageRotations[page] ?: 0
+            val out = File(context.cacheDir, "page_${page + 1}.png")
+            withContext(Dispatchers.IO) { PdfEngine.exportPageAsPng(workingFile, page, rot, out) }
+            PdfEngine.shareFile(context, out, "image/png", "Share Page ${page + 1} as Image")
+        }
+    }
+
+    fun shareCurrentPageText(context: Context) {
+        viewModelScope.launch {
+            val page = _uiState.value.currentPage
+            val txt = _uiState.value.extractedPagesText[page]
+                ?: withContext(Dispatchers.IO) { PdfEngine.extractAllText(workingFile).getOrNull(page).orEmpty() }
+            if (txt.isBlank()) showStatus("No readable text on Page ${page + 1}")
+            else PdfEngine.shareText(context, txt, "Share Page Text via")
+        }
+    }
 
     fun showStatus(msg: String?) { _uiState.update { it.copy(statusMessage = msg) } }
 
