@@ -12,8 +12,8 @@ android {
         applicationId = "com.acrofree.pdfstudio"
         minSdk = 26
         targetSdk = 35
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 150)
-        versionName = "2.${System.getenv("GITHUB_RUN_NUMBER") ?: "1"}"
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(200) ?: 200)
+        versionName = "3.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
 
         resourceConfigurations += listOf("en")
 
@@ -42,6 +42,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

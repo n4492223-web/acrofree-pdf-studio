@@ -78,11 +78,13 @@ fun AcroFreeScreen(
     onProtectPdfReady: (String) -> Unit,
     onPickQrGalleryClick: () -> Unit,
     onTakeQrCameraClick: () -> Unit,
-    onBackupVaultClick: () -> Unit
+    onBackupVaultClick: () -> Unit,
+    onFlattenPdfClick: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -103,6 +105,22 @@ fun AcroFreeScreen(
     var showQrDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showTranslateDialog by remember { mutableStateOf(false) }
+    var showJumpPageDialog by remember { mutableStateOf(false) }
+    var showComfortDialog by remember { mutableStateOf(false) }
+    var showFormFillerDialog by remember { mutableStateOf(false) }
+
+    // Keep Screen Awake while reading
+    DisposableEffect(activity) {
+        activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
+    // Apply Reader Brightness override
+    LaunchedEffect(state.readerBrightness) {
+        val lp = activity.window.attributes
+        lp.screenBrightness = state.readerBrightness
+        activity.window.attributes = lp
+    }
     var extractedText by remember { mutableStateOf<String?>(null) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchInput by remember { mutableStateOf("") }
@@ -115,7 +133,17 @@ fun AcroFreeScreen(
 
     LaunchedEffect(state.statusMessage) {
         state.statusMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+            val canUndoDel = msg == "Annotation deleted" && state.lastDeletedAnnotation != null
+            val res = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = if (canUndoDel) "Undo" else null,
+                duration = SnackbarDuration.Short
+            )
+            if (res == SnackbarResult.ActionPerformed && canUndoDel) {
+                viewModel.undoLastDeletedAnnotation()
+            } else if (canUndoDel) {
+                viewModel.clearLastDeletedAnnotation()
+            }
             viewModel.showStatus(null)
         }
     }
@@ -200,7 +228,39 @@ fun AcroFreeScreen(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column {
-                    if (state.isEditMode) {
+                    if (state.isImmersiveMode && !state.isEditMode) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().background(Color(0xFF09090B).copy(alpha = 0.92f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = Color(0xFF27272A),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.clickable { showJumpPageDialog = true }
+                            ) {
+                                Text(
+                                    "Page ${state.currentPage + 1} / ${state.pageCount.coerceAtLeast(1)}  ▾",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { viewModel.toggleHideAnnotations() }, modifier = Modifier.size(28.dp)) {
+                                    Icon(if (state.hideAnnotations) Icons.Default.LayersClear else Icons.Default.Layers, "Toggle Annotations", tint = if (state.hideAnnotations) AcroRed else Color.White, modifier = Modifier.size(16.dp))
+                                }
+                                Surface(
+                                    color = AcroRed,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.clickable { viewModel.toggleImmersiveMode() }
+                                ) {
+                                    Text("Exit Fullscreen", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                }
+                            }
+                        }
+                    } else if (state.isEditMode) {
                         // Noticeable Crimson Edit Mode Header
                         TopAppBar(
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF3B1214), titleContentColor = Color.White),
@@ -244,7 +304,13 @@ fun AcroFreeScreen(
                                             )
                                         }
                                     }
-                                    Text("${state.fileName} · p.${state.currentPage + 1}/${state.pageCount.coerceAtLeast(1)}", fontSize = 11.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                                    Text(
+                                        "${state.fileName} · p.${state.currentPage + 1}/${state.pageCount.coerceAtLeast(1)} ▾",
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                                        modifier = Modifier.clickable { showJumpPageDialog = true }
+                                    )
                                 }
                             },
                             actions = {
@@ -283,7 +349,7 @@ fun AcroFreeScreen(
                     }
 
                     // Multi-Tab PDF Switcher
-                    if (state.openTabs.size > 1) {
+                    if (state.openTabs.size > 1 && (!state.isImmersiveMode || state.isEditMode)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().background(Color(0xFF18181B)).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -306,7 +372,7 @@ fun AcroFreeScreen(
                     }
 
                     // Secondary Top Toolbar (All Controls at Top — Zero Bottom Bar)
-                    Surface(tonalElevation = 4.dp) {
+                    if (!state.isImmersiveMode || state.isEditMode) Surface(tonalElevation = 4.dp) {
                         if (state.isEditMode) {
                             Column(modifier = Modifier.background(Color(0xFF2B1517))) {
                                 Row(
@@ -375,6 +441,13 @@ fun AcroFreeScreen(
                                 IconButton(onClick = { showTranslateDialog = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Translate, "Translate PDF", tint = if (state.isTranslateReaderMode) Color(0xFF34D399) else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
                                 IconButton(onClick = { viewModel.toggleReadAloud() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.VolumeUp, "Speak", tint = if (state.isSpeaking) AcroRed else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
                                 IconButton(onClick = { viewModel.cycleReadingTheme() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Visibility, "Theme", modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { viewModel.toggleImmersiveMode() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Fullscreen, "Immersive Mode", modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { viewModel.cycleViewMode() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.AutoStories, "View Mode (Scroll / 2-Page / Single)", tint = if (state.viewMode == ViewMode.TWO_PAGE_SPREAD) AcroRed else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { showComfortDialog = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Brightness6, "Brightness & Comfort", tint = if (state.blueLightFilter > 0.01f) Color(0xFFF59E0B) else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { viewModel.toggleHideAnnotations() }, modifier = Modifier.size(32.dp)) { Icon(if (state.hideAnnotations) Icons.Default.LayersClear else Icons.Default.Layers, "Hide/Show Annotations", tint = if (state.hideAnnotations) AcroRed else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
+                                if (state.formFields.isNotEmpty()) {
+                                    FilterChip(selected = true, onClick = { showFormFillerDialog = true }, label = { Text("Fill Form (${state.formFields.size})", fontSize = 10.sp) })
+                                }
                                 IconButton(onClick = { viewModel.zoomOut() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.ZoomOut, "Zoom Out", modifier = Modifier.size(16.dp)) }
                                 Text("${(state.zoom * 100).toInt()}%", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { viewModel.resetZoom() }.padding(horizontal = 2.dp))
                                 IconButton(onClick = { viewModel.zoomIn() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.ZoomIn, "Zoom In", modifier = Modifier.size(16.dp)) }
@@ -397,16 +470,36 @@ fun AcroFreeScreen(
                     }
 
                     if (showSearchBar) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            OutlinedTextField(value = searchInput, onValueChange = { searchInput = it }, placeholder = { Text("Find in PDF...", fontSize = 13.sp) }, singleLine = true, modifier = Modifier.weight(1f))
-                            Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { viewModel.search(searchInput) }) { Text("Find", fontSize = 12.sp) }
+                        Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedTextField(value = searchInput, onValueChange = { searchInput = it }, placeholder = { Text("Find in PDF...", fontSize = 13.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                                Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { viewModel.search(searchInput) }) { Text("Find", fontSize = 12.sp) }
+                                if (state.searchMatches.isNotEmpty()) {
+                                    IconButton(onClick = { viewModel.stepSearch(-1) }) { Icon(Icons.Default.KeyboardArrowUp, "Prev") }
+                                    IconButton(onClick = { viewModel.stepSearch(1) }) { Icon(Icons.Default.KeyboardArrowDown, "Next") }
+                                }
+                            }
                             if (state.searchMatches.isNotEmpty()) {
-                                IconButton(onClick = { viewModel.stepSearch(-1) }) { Icon(Icons.Default.KeyboardArrowUp, "Prev") }
-                                IconButton(onClick = { viewModel.stepSearch(1) }) { Icon(Icons.Default.KeyboardArrowDown, "Next") }
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 125.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text("${state.searchMatches.size} matches — tap any result to jump:", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                                    state.searchMatches.take(15).forEachIndexed { idx, m ->
+                                        val isCur = idx == state.currentSearchIndex
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (isCur) AcroRed.copy(alpha = 0.18f) else Color.Gray.copy(alpha = 0.1f)).clickable { viewModel.setCurrentPage(m.pageIndex) }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text("p.${m.pageIndex + 1}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AcroRed)
+                                            Text(m.snippet, fontSize = 11.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -606,6 +699,23 @@ fun AcroFreeScreen(
                     val targetPageWidth: Dp = ((screenWidthDp - 24).coerceAtLeast(240) * state.zoom).dp
                     val hScrollState = rememberScrollState()
                     val vListState = rememberLazyListState()
+                    LaunchedEffect(vListState, state.viewMode) {
+                        if (state.viewMode == ViewMode.CONTINUOUS || state.viewMode == ViewMode.TWO_PAGE_SPREAD) {
+                            snapshotFlow { vListState.firstVisibleItemIndex }.collect { idx ->
+                                val actualPage = if (state.viewMode == ViewMode.TWO_PAGE_SPREAD) idx * 2 else idx
+                                viewModel.onVisiblePageChanged(actualPage)
+                            }
+                        }
+                    }
+                    LaunchedEffect(state.pageJumpTrigger) {
+                        if (state.pageJumpTrigger > 0) {
+                            when (state.viewMode) {
+                                ViewMode.CONTINUOUS -> runCatching { vListState.animateScrollToItem(state.currentPage.coerceIn(0, (state.pageCount - 1).coerceAtLeast(0))) }
+                                ViewMode.TWO_PAGE_SPREAD -> runCatching { vListState.animateScrollToItem((state.currentPage / 2).coerceAtLeast(0)) }
+                                ViewMode.SINGLE_PAGE -> Unit
+                            }
+                        }
+                    }
                     LaunchedEffect(state.isAutoScrolling, state.autoScrollSpeed) {
                         while (state.isAutoScrolling) {
                             vListState.scrollBy(2.2f * state.autoScrollSpeed)
@@ -619,7 +729,14 @@ fun AcroFreeScreen(
                                 if (state.activeTool == AnnotationTool.SELECT) {
                                     Modifier.pointerInput(state.zoom) {
                                         detectTransformGestures { _, _, zoomChange, _ ->
-                                            if (kotlin.math.abs(zoomChange - 1f) > 0.01f) viewModel.setZoom(state.zoom * zoomChange)
+                                            if (kotlin.math.abs(zoomChange - 1f) > 0.01f) {
+                                                val raw = state.zoom * zoomChange
+                                                val snapped = if (raw in 0.94f..1.06f && state.zoom !in 0.98f..1.02f) {
+                                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                    1.0f
+                                                } else raw
+                                                viewModel.setZoom(snapped)
+                                            }
                                         }
                                     }
                                 } else Modifier
@@ -633,25 +750,57 @@ fun AcroFreeScreen(
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            val indices = if (state.viewMode == ViewMode.SINGLE_PAGE) listOf(state.currentPage) else (0 until state.pageCount).toList()
-                            items(indices.size) { i ->
-                                val pageIdx = indices[i]
-                                PdfPageCard(
-                                    pageWidth = targetPageWidth,
-                                    pageIndex = pageIdx,
-                                    pageCount = state.pageCount,
-                                    bitmap = state.renderedPages[pageIdx],
-                                    state = state,
-                                    onAddAnnotation = { viewModel.addAnnotation(it) },
-                                    onRequestText = { x, y -> pendingTextPlacement = Triple(pageIdx, x, y) },
-                                    onRequestSticky = { x, y -> pendingStickyPlacement = Triple(pageIdx, x, y) },
-                                    onDoubleTapZoom = { viewModel.setZoom(if (state.zoom > 1.3f) 1.0f else 2.0f) },
-                                    onWordTapped = { wIdx -> viewModel.toggleWordSelection(pageIdx, wIdx) },
-                                    onSuggestedCaptureTap = { outline -> viewModel.openSmartCaptureForRegion(pageIdx, outline.x, outline.y, outline.width, outline.height) }
-                                )
+                            if (state.viewMode == ViewMode.TWO_PAGE_SPREAD) {
+                                val pairs = (0 until state.pageCount).chunked(2)
+                                val halfW = ((screenWidthDp - 32).coerceAtLeast(200) / 2f * state.zoom).dp
+                                items(pairs.size) { pIdx ->
+                                    val pair = pairs[pIdx]
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        pair.forEach { pageIdx ->
+                                            PdfPageCard(
+                                                pageWidth = halfW,
+                                                pageIndex = pageIdx,
+                                                pageCount = state.pageCount,
+                                                bitmap = state.renderedPages[pageIdx],
+                                                state = state,
+                                                onAddAnnotation = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); viewModel.addAnnotation(it) },
+                                                onRequestText = { x, y -> pendingTextPlacement = Triple(pageIdx, x, y) },
+                                                onRequestSticky = { x, y -> pendingStickyPlacement = Triple(pageIdx, x, y) },
+                                                onDoubleTapZoom = { viewModel.setZoom(if (state.zoom > 1.3f) 1.0f else 2.0f) },
+                                                onWordTapped = { wIdx -> viewModel.toggleWordSelection(pageIdx, wIdx) },
+                                                onSuggestedCaptureTap = { outline -> viewModel.openSmartCaptureForRegion(pageIdx, outline.x, outline.y, outline.width, outline.height) },
+                                                onToggleImmersive = { viewModel.toggleImmersiveMode() }
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                val indices = if (state.viewMode == ViewMode.SINGLE_PAGE) listOf(state.currentPage) else (0 until state.pageCount).toList()
+                                items(indices.size) { i ->
+                                    val pageIdx = indices[i]
+                                    PdfPageCard(
+                                        pageWidth = targetPageWidth,
+                                        pageIndex = pageIdx,
+                                        pageCount = state.pageCount,
+                                        bitmap = state.renderedPages[pageIdx],
+                                        state = state,
+                                        onAddAnnotation = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); viewModel.addAnnotation(it) },
+                                        onRequestText = { x, y -> pendingTextPlacement = Triple(pageIdx, x, y) },
+                                        onRequestSticky = { x, y -> pendingStickyPlacement = Triple(pageIdx, x, y) },
+                                        onDoubleTapZoom = { viewModel.setZoom(if (state.zoom > 1.3f) 1.0f else 2.0f) },
+                                        onWordTapped = { wIdx -> viewModel.toggleWordSelection(pageIdx, wIdx) },
+                                        onSuggestedCaptureTap = { outline -> viewModel.openSmartCaptureForRegion(pageIdx, outline.x, outline.y, outline.width, outline.height) },
+                                        onToggleImmersive = { viewModel.toggleImmersiveMode() }
+                                    )
+                                }
                             }
                         }
                     }
+                }
+
+                // Warm Blue-Light Reading Comfort Overlay
+                if (state.blueLightFilter > 0.01f) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFFFF9800).copy(alpha = state.blueLightFilter)))
                 }
 
                 // Floating Word Selection Copy / Speak Action Bar in Reader Mode
@@ -712,6 +861,9 @@ fun AcroFreeScreen(
             onExportPng = { showToolsSheet = false; onExportPngClick() },
             onCompressPdf = { showToolsSheet = false; showCompressDialog = true },
             onProtectPdf = { showToolsSheet = false; showProtectDialog = true },
+            onFlattenPdf = { showToolsSheet = false; onFlattenPdfClick() },
+            onFillForm = { showToolsSheet = false; showFormFillerDialog = true },
+            hasFormFields = state.formFields.isNotEmpty(),
             onQrScanner = { showToolsSheet = false; showQrDialog = true },
             onProperties = { showToolsSheet = false; showPropertiesDialog = true }
         )
@@ -811,8 +963,11 @@ fun AcroFreeScreen(
 
     if (showSignDialog) {
         SignaturePadDialog(
+            savedSignatures = state.savedSignatures,
             onDismiss = { showSignDialog = false },
             onApplySignature = { bytes -> showSignDialog = false; viewModel.setPendingSignature(bytes) },
+            onSaveSignatureToTray = { bytes -> viewModel.saveSignatureToTray(bytes) },
+            onDeleteSignatureFromTray = { idx -> viewModel.deleteSignatureFromTray(idx) },
             onUploadPhotoSignature = { ink -> showSignDialog = false; onPickSignaturePhoto(ink) }
         )
     }
@@ -885,9 +1040,10 @@ fun AcroFreeScreen(
             fileName = state.fileName,
             currentPageNumber = state.currentPage + 1,
             onDismiss = { showShareDialog = false },
-            onSharePdf = { showShareDialog = false; viewModel.shareCurrentPdf(context) },
-            onShareCompressedPdf = { showShareDialog = false; viewModel.shareCompressedPdf(context) },
-            onShareProtectedPdf = { pw -> showShareDialog = false; viewModel.shareProtectedPdf(context, pw) },
+            onSharePdf = { name -> showShareDialog = false; viewModel.shareCurrentPdf(context, name) },
+            onShareFlattenedPdf = { name -> showShareDialog = false; viewModel.shareFlattenedPdf(context, name) },
+            onShareCompressedPdf = { name -> showShareDialog = false; viewModel.shareCompressedPdf(context, customName = name) },
+            onShareProtectedPdf = { pw, name -> showShareDialog = false; viewModel.shareProtectedPdf(context, pw, name) },
             onSharePageImage = { showShareDialog = false; viewModel.shareCurrentPageAsPng(context) },
             onSharePageText = { showShareDialog = false; viewModel.shareCurrentPageText(context) }
         )
@@ -910,6 +1066,44 @@ fun AcroFreeScreen(
 
     if (showPropertiesDialog) {
         PropertiesDialog(state = state, onDismiss = { showPropertiesDialog = false }, onSave = { meta -> showPropertiesDialog = false; viewModel.updateMetadata(meta) })
+    }
+
+    if (showComfortDialog) {
+        DisplayComfortDialog(
+            brightness = state.readerBrightness,
+            blueLightFilter = state.blueLightFilter,
+            volumeKeyPaging = state.meConfig.volumeKeyPaging,
+            onBrightnessChange = { viewModel.setReaderBrightness(it) },
+            onBlueLightChange = { viewModel.setBlueLightFilter(it) },
+            onToggleVolumePaging = { enabled -> viewModel.updateMeConfig(state.meConfig.copy(volumeKeyPaging = enabled)) },
+            onDismiss = { showComfortDialog = false }
+        )
+    }
+
+    if (showFormFillerDialog) {
+        FormFillerDialog(
+            fields = state.formFields,
+            onDismiss = { showFormFillerDialog = false },
+            onSave = { updated -> showFormFillerDialog = false; viewModel.applyFormFields(updated) }
+        )
+    }
+
+    if (showJumpPageDialog) {
+        JumpToPageDialog(
+            currentPage = state.currentPage,
+            pageCount = state.pageCount,
+            onDismiss = { showJumpPageDialog = false },
+            onJump = { idx -> showJumpPageDialog = false; viewModel.setCurrentPage(idx) }
+        )
+    }
+
+    state.pendingPasswordFileName?.let { lockedName ->
+        UnlockPdfPasswordDialog(
+            fileName = lockedName,
+            errorMessage = state.pendingPasswordError,
+            onDismiss = { viewModel.dismissPasswordPrompt() },
+            onUnlock = { pw -> viewModel.unlockPendingPdf(pw) }
+        )
     }
 
     pendingTextPlacement?.let { (pageIdx, nx, ny) ->
@@ -943,7 +1137,8 @@ private fun PdfPageCard(
     onRequestSticky: (Float, Float) -> Unit,
     onDoubleTapZoom: () -> Unit,
     onWordTapped: (Int) -> Unit,
-    onSuggestedCaptureTap: (SuggestedOutline) -> Unit
+    onSuggestedCaptureTap: (SuggestedOutline) -> Unit,
+    onToggleImmersive: () -> Unit
 ) {
     var boxSize by remember { mutableStateOf(IntSize(1, 1)) }
     var dragStart by remember { mutableStateOf<Offset?>(null) }
@@ -976,10 +1171,14 @@ private fun PdfPageCard(
                                 val hitWordIdx = words.indexOfFirst { w -> nx in w.x..(w.x + w.width) && ny in w.y..(w.y + w.height) }
                                 if (hitWordIdx >= 0) {
                                     onWordTapped(hitWordIdx)
-                                } else if (state.meConfig.showVirtualOutlines) {
-                                    val outlines = state.suggestedOutlinesByPage[pageIndex].orEmpty()
-                                    outlines.firstOrNull { o -> nx in o.x..(o.x + o.width) && ny in o.y..(o.y + o.height) }?.let {
-                                        onSuggestedCaptureTap(it)
+                                } else {
+                                    val hitOutline = if (state.meConfig.showVirtualOutlines) {
+                                        state.suggestedOutlinesByPage[pageIndex].orEmpty().firstOrNull { o -> nx in o.x..(o.x + o.width) && ny in o.y..(o.y + o.height) }
+                                    } else null
+                                    if (hitOutline != null) {
+                                        onSuggestedCaptureTap(hitOutline)
+                                    } else {
+                                        onToggleImmersive()
                                     }
                                 }
                                 return@detectTapGestures
@@ -1042,6 +1241,16 @@ private fun PdfPageCard(
                     }
                 }
 
+                // 1b. Highlight Live Search Matches directly on the page
+                if (state.searchQuery.length >= 2) {
+                    val q = state.searchQuery.lowercase()
+                    state.wordBoxesByPage[pageIndex].orEmpty().forEach { wb ->
+                        if (wb.text.lowercase().contains(q)) {
+                            drawRect(Color(0xFFF59E0B).copy(alpha = 0.45f), Offset(wb.x * w, wb.y * h), Size(wb.width * w, wb.height * h))
+                        }
+                    }
+                }
+
                 // 2. Selected Words Highlight in Reader Mode
                 val sel = state.selectedWordIndices
                 if (sel != null && sel.first == pageIndex) {
@@ -1053,18 +1262,67 @@ private fun PdfPageCard(
                     }
                 }
 
-                // 3. Annotations
-                state.annotations.filter { it.pageIndex == pageIndex }.forEach { a ->
-                    val col = Color(a.colorArgb)
-                    when (a.tool) {
-                        AnnotationTool.HIGHLIGHT -> drawRect(col.copy(alpha = 0.36f), Offset(a.x * w, a.y * h), Size(a.width * w, a.height * h))
-                        AnnotationTool.REDACT -> drawRect(Color.Black, Offset(a.x * w, a.y * h), Size(a.width * w, a.height * h))
-                        AnnotationTool.RECT -> drawRect(col, Offset(a.x * w, a.y * h), Size(a.width * w, a.height * h), style = Stroke(width = 4f))
-                        AnnotationTool.DRAW -> if (a.points.size > 1) {
-                            val p = Path().apply { moveTo(a.points.first().x * w, a.points.first().y * h); a.points.drop(1).forEach { lineTo(it.x * w, it.y * h) } }
-                            drawPath(p, col, style = Stroke(width = 5f))
+                // 3. Annotations (respects 1-tap Hide/Show Annotations toggle)
+                if (!state.hideAnnotations) {
+                    state.annotations.filter { it.pageIndex == pageIndex }.forEach { a ->
+                        val col = Color(a.colorArgb)
+                        when (a.tool) {
+                            AnnotationTool.HIGHLIGHT -> drawRect(col.copy(alpha = 0.36f), Offset(a.x * w, a.y * h), Size(a.width * w, a.height * h))
+                            AnnotationTool.UNDERLINE -> drawLine(col, Offset(a.x * w, (a.y + a.height) * h), Offset((a.x + a.width) * w, (a.y + a.height) * h), strokeWidth = 4f)
+                            AnnotationTool.STRIKE -> drawLine(col, Offset(a.x * w, (a.y + a.height * 0.5f) * h), Offset((a.x + a.width) * w, (a.y + a.height * 0.5f) * h), strokeWidth = 4f)
+                            AnnotationTool.REDACT -> drawRect(Color.Black, Offset(a.x * w, a.y * h), Size(a.width * w, a.height * h))
+                            AnnotationTool.RECT -> drawRect(col, Offset(a.x * w, a.y * h), Size(a.width * w, a.height * h), style = Stroke(width = 4f))
+                            AnnotationTool.DRAW -> if (a.points.size > 1) {
+                                val p = Path().apply { moveTo(a.points.first().x * w, a.points.first().y * h); a.points.drop(1).forEach { lineTo(it.x * w, it.y * h) } }
+                                drawPath(p, col, style = Stroke(width = 5f))
+                            }
+                            AnnotationTool.STICKY_NOTE -> drawCircle(Color(0xFFFACC15), radius = 14f, center = Offset(a.x * w, a.y * h))
+                            else -> Unit
                         }
-                        AnnotationTool.STICKY_NOTE -> drawCircle(Color(0xFFFACC15), radius = 14f, center = Offset(a.x * w, a.y * h))
+                    }
+                }
+            }
+
+            // Live Compose overlays for TEXT, STAMP, CHECKMARK, SIGNATURE (respects hideAnnotations)
+            if (!state.hideAnnotations && boxSize.width > 1 && boxSize.height > 1) {
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                state.annotations.filter { it.pageIndex == pageIndex }.forEach { a ->
+                    val xDp = with(density) { (a.x * boxSize.width).toDp() }
+                    val yDp = with(density) { (a.y * boxSize.height).toDp() }
+                    when (a.tool) {
+                        AnnotationTool.TEXT -> Text(
+                            text = a.text,
+                            color = Color(a.colorArgb),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.offset(x = xDp, y = yDp)
+                        )
+                        AnnotationTool.CHECKMARK -> Text(
+                            text = "✓",
+                            color = Color(a.colorArgb),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.offset(x = xDp, y = yDp)
+                        )
+                        AnnotationTool.STAMP -> Surface(
+                            color = Color(a.colorArgb).copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(4.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(a.colorArgb)),
+                            modifier = Modifier.offset(x = xDp, y = yDp)
+                        ) {
+                            Text(a.text, color = Color(a.colorArgb), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }
+                        AnnotationTool.SIGNATURE -> a.signaturePngBytes?.let { bytes ->
+                            val sigBmp = remember(bytes) { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+                            if (sigBmp != null) {
+                                val wDp = with(density) { (a.width * boxSize.width).toDp() }
+                                Image(
+                                    bitmap = sigBmp.asImageBitmap(),
+                                    contentDescription = "Signature",
+                                    modifier = Modifier.offset(x = xDp, y = yDp).width(wDp)
+                                )
+                            }
+                        }
                         else -> Unit
                     }
                 }

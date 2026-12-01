@@ -647,7 +647,10 @@ object PdfEngine {
                         }
                     }
                 } else {
-                    val imgBytes = if (draft.useEnhanced && applyAi) draft.enhancedBytes else draft.originalBytes
+                    val rawImgBytes = if (draft.useEnhanced && applyAi) draft.enhancedBytes else draft.originalBytes
+                    val imgBytes = if (draft.cropLeft > 0.005f || draft.cropTop > 0.005f || draft.cropRight < 0.995f || draft.cropBottom < 0.995f) {
+                        cropImageBytes(rawImgBytes, draft.cropLeft, draft.cropTop, draft.cropRight, draft.cropBottom)
+                    } else rawImgBytes
                     val bmp = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.size)
                     if (bmp != null) {
                         val margin = if (applyAi) 24f else 0f
@@ -1142,6 +1145,121 @@ object PdfEngine {
             Result.failure(t)
         } finally {
             runCatching { translator.close() }
+        }
+    }
+
+    fun isPdfEncrypted(file: File): Boolean {
+        return try {
+            PDDocument.load(file).use { doc -> doc.isEncrypted }
+        } catch (t: Throwable) {
+            val name = t.javaClass.simpleName.lowercase()
+            val msg = (t.message ?: "").lowercase()
+            name.contains("password") || msg.contains("password") || msg.contains("encrypt")
+        }
+    }
+
+    fun unlockEncryptedPdf(sourceFile: File, password: String, destFile: File): Boolean {
+        return try {
+            PDDocument.load(sourceFile, password).use { doc ->
+                doc.setAllSecurityToBeRemoved(true)
+                doc.save(destFile)
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun flattenPdf(
+        sourceFile: File,
+        annotations: List<PdfAnnotation>,
+        pageRotations: Map<Int, Int>,
+        watermark: WatermarkConfig?,
+        headerFooter: HeaderFooterConfig?,
+        metadata: PdfMetadata,
+        destFile: File
+    ) {
+        val bakedTmp = File(destFile.parentFile ?: sourceFile.parentFile, "flatten_baked_tmp.pdf")
+        try {
+            saveEditedPdf(sourceFile, bakedTmp, annotations, pageRotations, watermark, headerFooter, metadata)
+            val count = getPageCount(bakedTmp)
+            PDDocument().use { outDoc ->
+                for (i in 0 until count) {
+                    val bmp = renderPageBitmap(bakedTmp, i, scale = 2.0f, extraRotation = 0)
+                    val baos = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 92, baos)
+                    val pageRect = PDRectangle(bmp.width * 72f / 144f, bmp.height * 72f / 144f)
+                    val page = PDPage(pageRect)
+                    outDoc.addPage(page)
+                    val img = PDImageXObject.createFromByteArray(outDoc, baos.toByteArray(), "flat_$i")
+                    PDPageContentStream(outDoc, page).use { cs ->
+                        cs.drawImage(img, 0f, 0f, pageRect.width, pageRect.height)
+                    }
+                    bmp.recycle()
+                }
+                outDoc.save(destFile)
+            }
+        } finally {
+            runCatching { bakedTmp.delete() }
+        }
+    }
+
+    fun cropImageBytes(imageBytes: ByteArray, left: Float, top: Float, right: Float, bottom: Float): ByteArray {
+        val src = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size) ?: return imageBytes
+        return try {
+            val l = (left.coerceIn(0f, 0.9f) * src.width).toInt()
+            val t = (top.coerceIn(0f, 0.9f) * src.height).toInt()
+            val r = (right.coerceIn(left + 0.08f, 1f) * src.width).toInt().coerceAtMost(src.width)
+            val b = (bottom.coerceIn(top + 0.08f, 1f) * src.height).toInt().coerceAtMost(src.height)
+            val w = (r - l).coerceAtLeast(16)
+            val h = (b - t).coerceAtLeast(16)
+            val cropped = Bitmap.createBitmap(src, l, t, w, h)
+            val baos = ByteArrayOutputStream()
+            cropped.compress(Bitmap.CompressFormat.JPEG, 92, baos)
+            cropped.recycle()
+            baos.toByteArray()
+        } catch (_: Throwable) {
+            imageBytes
+        } finally {
+            src.recycle()
+        }
+    }
+
+    fun extractFormFields(file: File): List<PdfFormField> {
+        return runCatching {
+            PDDocument.load(file).use { doc ->
+                val acroForm = doc.documentCatalog.acroForm ?: return@use emptyList()
+                acroForm.fieldTree.mapNotNull { field ->
+                    val name = field.fullyQualifiedName ?: return@mapNotNull null
+                    val label = field.alternateFieldName?.takeIf { it.isNotBlank() } ?: name
+                    val isCb = field is com.tom_roush.pdfbox.pdmodel.interactive.form.PDCheckBox
+                    if (isCb) {
+                        val cb = field as com.tom_roush.pdfbox.pdmodel.interactive.form.PDCheckBox
+                        PdfFormField(name = name, label = label, value = if (cb.isChecked) "Yes" else "Off", isCheckbox = true, isChecked = cb.isChecked)
+                    } else if (field is com.tom_roush.pdfbox.pdmodel.interactive.form.PDTerminalField) {
+                        PdfFormField(name = name, label = label, value = field.valueAsString ?: "", isCheckbox = false)
+                    } else null
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun fillFormFields(sourceFile: File, fields: List<PdfFormField>, destFile: File) {
+        PDDocument.load(sourceFile).use { doc ->
+            val acroForm = doc.documentCatalog.acroForm
+            if (acroForm != null) {
+                fields.forEach { f ->
+                    runCatching {
+                        val pdField = acroForm.getField(f.name)
+                        if (pdField is com.tom_roush.pdfbox.pdmodel.interactive.form.PDCheckBox) {
+                            if (f.isChecked) pdField.check() else pdField.unCheck()
+                        } else if (pdField != null) {
+                            pdField.setValue(f.value)
+                        }
+                    }
+                }
+            }
+            doc.save(destFile)
         }
     }
 

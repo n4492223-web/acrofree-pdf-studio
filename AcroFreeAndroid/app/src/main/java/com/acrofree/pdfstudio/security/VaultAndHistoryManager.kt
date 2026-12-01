@@ -90,6 +90,7 @@ class VaultAndHistoryManager(private val context: Context) {
             put("wallpaper", cfg.wallpaper.name)
             put("surfaceBgArgb", cfg.surfaceBgArgb)
             put("stylusOnlyDraw", cfg.stylusOnlyDraw)
+            put("volumeKeyPaging", cfg.volumeKeyPaging)
             put("isOnlineAiEnabled", cfg.isOnlineAiEnabled)
             put("geminiApiKey", cfg.geminiApiKey)
             put("pinnedReaderTools", JSONArray(cfg.pinnedReaderTools))
@@ -115,11 +116,91 @@ class VaultAndHistoryManager(private val context: Context) {
                 wallpaper = runCatching { WorkspaceWallpaper.valueOf(o.optString("wallpaper", "NAVY_AURORA")) }.getOrDefault(WorkspaceWallpaper.NAVY_AURORA),
                 surfaceBgArgb = o.optInt("surfaceBgArgb", 0xFF1B1D22.toInt()),
                 stylusOnlyDraw = o.optBoolean("stylusOnlyDraw", false),
+                volumeKeyPaging = o.optBoolean("volumeKeyPaging", false),
                 pinnedReaderTools = readerList,
                 pinnedEditTools = editList,
                 isOnlineAiEnabled = o.optBoolean("isOnlineAiEnabled", false),
                 geminiApiKey = o.optString("geminiApiKey", "")
             )
         }.getOrDefault(MeModeConfig())
+    }
+
+    fun saveOpenTabs(tabs: List<PdfTabSession>, activeTabId: String?) {
+        val arr = JSONArray()
+        tabs.forEach { t ->
+            arr.put(JSONObject().apply {
+                put("id", t.id)
+                put("fileName", t.fileName)
+                put("cacheFilePath", t.cacheFilePath)
+                put("sourcePath", t.sourcePath)
+                put("isVaultFile", t.isVaultFile)
+                put("currentPage", t.currentPage)
+                put("zoom", t.zoom.toDouble())
+                put("isLiquidMode", t.isLiquidMode)
+            })
+        }
+        prefs.edit()
+            .putString("persisted_tabs", arr.toString())
+            .putString("persisted_active_tab", activeTabId ?: "")
+            .apply()
+    }
+
+    fun loadOpenTabs(): Pair<List<PdfTabSession>, String?> {
+        val raw = prefs.getString("persisted_tabs", null) ?: return emptyList<PdfTabSession>() to null
+        val activeId = prefs.getString("persisted_active_tab", null)?.takeIf { it.isNotBlank() }
+        val list = runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val path = o.optString("cacheFilePath", "")
+                    if (path.isNotBlank() && File(path).exists()) {
+                        add(
+                            PdfTabSession(
+                                id = o.optString("id", java.util.UUID.randomUUID().toString()),
+                                fileName = o.optString("fileName", "Document.pdf"),
+                                cacheFilePath = path,
+                                sourcePath = o.optString("sourcePath", ""),
+                                isVaultFile = o.optBoolean("isVaultFile", false),
+                                currentPage = o.optInt("currentPage", 0),
+                                zoom = o.optDouble("zoom", 1.0).toFloat(),
+                                isLiquidMode = o.optBoolean("isLiquidMode", false)
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+        return list to activeId
+    }
+
+    private val sigDir: File get() = File(context.filesDir, "saved_signatures").apply { mkdirs() }
+
+    fun saveSignatureToTray(pngBytes: ByteArray): List<ByteArray> {
+        val existing = loadSavedSignatures().toMutableList()
+        existing.add(0, pngBytes)
+        val trimmed = existing.take(3)
+        for (i in 0 until 3) {
+            val f = File(sigDir, "sig_slot_$i.png")
+            if (i < trimmed.size) f.writeBytes(trimmed[i]) else runCatching { f.delete() }
+        }
+        return trimmed
+    }
+
+    fun deleteSignatureFromTray(index: Int): List<ByteArray> {
+        val existing = loadSavedSignatures().toMutableList()
+        if (index in existing.indices) existing.removeAt(index)
+        for (i in 0 until 3) {
+            val f = File(sigDir, "sig_slot_$i.png")
+            if (i < existing.size) f.writeBytes(existing[i]) else runCatching { f.delete() }
+        }
+        return existing
+    }
+
+    fun loadSavedSignatures(): List<ByteArray> {
+        return (0 until 3).mapNotNull { i ->
+            val f = File(sigDir, "sig_slot_$i.png")
+            if (f.exists() && f.length() > 0L) runCatching { f.readBytes() }.getOrNull() else null
+        }
     }
 }

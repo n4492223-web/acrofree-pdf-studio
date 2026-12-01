@@ -69,6 +69,9 @@ fun AllToolsBottomSheet(
     onExportPng: () -> Unit,
     onCompressPdf: () -> Unit,
     onProtectPdf: () -> Unit,
+    onFlattenPdf: () -> Unit,
+    onFillForm: () -> Unit,
+    hasFormFields: Boolean,
     onQrScanner: () -> Unit,
     onProperties: () -> Unit
 ) {
@@ -101,6 +104,8 @@ fun AllToolsBottomSheet(
             }
             ToolSheetRow(Icons.Default.Compress, "Compress PDF Size", "Low / Medium / High size reduction", onCompressPdf)
             ToolSheetRow(Icons.Default.VpnKey, "Password-Protect PDF", "Encrypt & export PDF with a password", onProtectPdf)
+            ToolSheetRow(Icons.Default.VerifiedUser, "Save Flattened (Non-Editable) PDF", "Permanently lock annotations & signatures for legal sharing", onFlattenPdf)
+            ToolSheetRow(Icons.Default.Assignment, if (hasFormFields) "Fill Interactive PDF Form (Detected)" else "Fill Interactive PDF Form", "Fill native PDF text inputs & checkboxes directly", onFillForm)
             ToolSheetRow(Icons.Default.QrCodeScanner, "QR & Barcode Scanner", "Scan QR or barcode from camera/gallery offline", onQrScanner)
             ToolSheetRow(Icons.Default.WaterDrop, "Add Watermark", "Apply diagonal watermark to all pages", onWatermark)
             ToolSheetRow(Icons.Default.FormatListNumbered, "Header, Footer & Page Numbers", "Auto-number every page", onHeaderFooter)
@@ -233,8 +238,11 @@ fun PinLockDialog(
 
 @Composable
 fun SignaturePadDialog(
+    savedSignatures: List<ByteArray>,
     onDismiss: () -> Unit,
     onApplySignature: (ByteArray) -> Unit,
+    onSaveSignatureToTray: (ByteArray) -> Unit,
+    onDeleteSignatureFromTray: (Int) -> Unit,
     onUploadPhotoSignature: (Int) -> Unit
 ) {
     val strokes = remember { mutableStateListOf<List<Offset>>() }
@@ -246,10 +254,37 @@ fun SignaturePadDialog(
         title = { Text("Fill & Sign (Draw or Photo)", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (savedSignatures.isNotEmpty()) {
+                    Text("Saved Signatures (Tap to reuse)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        savedSignatures.forEachIndexed { idx, bytes ->
+                            val bmp = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+                            Surface(
+                                color = Color.White,
+                                shape = RoundedCornerShape(8.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color.Gray.copy(alpha = 0.5f)),
+                                modifier = Modifier.weight(1f).height(46.dp).clickable { onApplySignature(bytes) }
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    if (bmp != null) {
+                                        Image(bitmap = bmp.asImageBitmap(), contentDescription = "Saved sig ${idx + 1}", modifier = Modifier.fillMaxSize().padding(4.dp))
+                                    }
+                                    Text(
+                                        "✕",
+                                        color = AcroRed,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.align(Alignment.TopEnd).clickable { onDeleteSignatureFromTray(idx) }.padding(3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(160.dp)
+                        .height(145.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color.White)
                         .border(1.dp, Color.Gray, RoundedCornerShape(10.dp))
@@ -304,6 +339,7 @@ fun SignaturePadDialog(
         confirmButton = {
             Button(
                 colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                enabled = strokes.isNotEmpty(),
                 onClick = {
                     val bmp = Bitmap.createBitmap(600, 220, Bitmap.Config.ARGB_8888)
                     val canvas = AndroidCanvas(bmp)
@@ -327,7 +363,9 @@ fun SignaturePadDialog(
                     val baos = ByteArrayOutputStream()
                     bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
                     bmp.recycle()
-                    onApplySignature(baos.toByteArray())
+                    val sigBytes = baos.toByteArray()
+                    onSaveSignatureToTray(sigBytes)
+                    onApplySignature(sigBytes)
                 }
             ) { Text("Place Drawn Signature") }
         },
@@ -548,8 +586,40 @@ fun PhotoToPdfDialog(
                     }
                     val bytes = if (cur.useEnhanced) cur.enhancedBytes else cur.originalBytes
                     val previewBmp = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+                    var showManualCrop by remember(cur.id) { mutableStateOf(false) }
                     if (previewBmp != null) {
-                        Image(bitmap = previewBmp.asImageBitmap(), contentDescription = "Scan preview", modifier = Modifier.fillMaxWidth().height(150.dp))
+                        Box(modifier = Modifier.fillMaxWidth().height(155.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
+                            Image(bitmap = previewBmp.asImageBitmap(), contentDescription = "Scan preview", modifier = Modifier.fillMaxSize())
+                            if (cur.cropLeft > 0.005f || cur.cropTop > 0.005f || cur.cropRight < 0.995f || cur.cropBottom < 0.995f || showManualCrop) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val l = cur.cropLeft * size.width
+                                    val t = cur.cropTop * size.height
+                                    val r = cur.cropRight * size.width
+                                    val b = cur.cropBottom * size.height
+                                    drawRect(Color(0xFFE1251B), topLeft = Offset(l, t), size = androidx.compose.ui.geometry.Size((r - l).coerceAtLeast(8f), (b - t).coerceAtLeast(8f)), style = Stroke(width = 3f))
+                                }
+                            }
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(selected = showManualCrop, onClick = { showManualCrop = !showManualCrop }, label = { Text("Manual 4-Edge Crop", fontSize = 10.sp) })
+                        if (cur.cropLeft > 0f || cur.cropTop > 0f || cur.cropRight < 1f || cur.cropBottom < 1f) {
+                            TextButton(onClick = { onUpdateDraft(cur.id) { it.copy(cropLeft = 0f, cropTop = 0f, cropRight = 1f, cropBottom = 1f) } }) { Text("Reset Crop", fontSize = 10.sp) }
+                        }
+                    }
+                    if (showManualCrop) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Left ${(cur.cropLeft * 100).toInt()}% · Right ${(cur.cropRight * 100).toInt()}%", fontSize = 10.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Slider(value = cur.cropLeft, onValueChange = { v -> onUpdateDraft(cur.id) { it.copy(cropLeft = v.coerceAtMost(it.cropRight - 0.1f)) } }, valueRange = 0f..0.45f, modifier = Modifier.weight(1f))
+                                Slider(value = cur.cropRight, onValueChange = { v -> onUpdateDraft(cur.id) { it.copy(cropRight = v.coerceAtLeast(it.cropLeft + 0.1f)) } }, valueRange = 0.55f..1f, modifier = Modifier.weight(1f))
+                            }
+                            Text("Top ${(cur.cropTop * 100).toInt()}% · Bottom ${(cur.cropBottom * 100).toInt()}%", fontSize = 10.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Slider(value = cur.cropTop, onValueChange = { v -> onUpdateDraft(cur.id) { it.copy(cropTop = v.coerceAtMost(it.cropBottom - 0.1f)) } }, valueRange = 0f..0.45f, modifier = Modifier.weight(1f))
+                                Slider(value = cur.cropBottom, onValueChange = { v -> onUpdateDraft(cur.id) { it.copy(cropBottom = v.coerceAtLeast(it.cropTop + 0.1f)) } }, valueRange = 0.55f..1f, modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = { onUpdateDraft(cur.id) { it.copy(useEnhanced = false, canRedo = true) } }) { Text("Undo", fontSize = 11.sp) }
@@ -1105,14 +1175,16 @@ fun ShareOptionsDialog(
     fileName: String,
     currentPageNumber: Int,
     onDismiss: () -> Unit,
-    onSharePdf: () -> Unit,
-    onShareCompressedPdf: () -> Unit,
-    onShareProtectedPdf: (String) -> Unit,
+    onSharePdf: (String) -> Unit,
+    onShareFlattenedPdf: (String) -> Unit,
+    onShareCompressedPdf: (String) -> Unit,
+    onShareProtectedPdf: (String, String) -> Unit,
     onSharePageImage: () -> Unit,
     onSharePageText: () -> Unit
 ) {
     var showPasswordInput by remember { mutableStateOf(false) }
     var sharePassword by remember { mutableStateOf("") }
+    var exportName by remember(fileName) { mutableStateOf(fileName.removeSuffix(".pdf")) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1124,7 +1196,13 @@ fun ShareOptionsDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Text(fileName, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), maxLines = 1)
+                OutlinedTextField(
+                    value = exportName,
+                    onValueChange = { exportName = it },
+                    label = { Text("Export File Name (.pdf)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 if (showPasswordInput) {
                     OutlinedTextField(
                         value = sharePassword,
@@ -1137,13 +1215,14 @@ fun ShareOptionsDialog(
                         OutlinedButton(onClick = { showPasswordInput = false }, modifier = Modifier.weight(1f)) { Text("Back") }
                         Button(
                             colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
-                            onClick = { onShareProtectedPdf(sharePassword) },
+                            onClick = { onShareProtectedPdf(sharePassword, exportName) },
                             modifier = Modifier.weight(1f)
                         ) { Text("Encrypt & Share") }
                     }
                 } else {
-                    ToolSheetRow(Icons.Default.PictureAsPdf, "Share PDF", "Send full PDF via WhatsApp, Gmail, Drive", onSharePdf)
-                    ToolSheetRow(Icons.Default.Compress, "Share Compressed PDF", "Reduce size first for fast WhatsApp/email", onShareCompressedPdf)
+                    ToolSheetRow(Icons.Default.PictureAsPdf, "Share PDF", "Send full PDF via WhatsApp, Gmail, Drive", { onSharePdf(exportName) })
+                    ToolSheetRow(Icons.Default.VerifiedUser, "Share Flattened (Non-Editable) PDF", "Lock signatures & edits permanently before sending", { onShareFlattenedPdf(exportName) })
+                    ToolSheetRow(Icons.Default.Compress, "Share Compressed PDF", "Reduce size first for fast WhatsApp/email", { onShareCompressedPdf(exportName) })
                     ToolSheetRow(Icons.Default.VpnKey, "Share Password-Protected PDF", "Encrypt with a password before sharing", { showPasswordInput = true })
                     ToolSheetRow(Icons.Default.Image, "Share Page $currentPageNumber as Image (PNG)", "Send current page as a crisp image", onSharePageImage)
                     ToolSheetRow(Icons.Default.TextFields, "Share Page $currentPageNumber as Text", "Send extracted text to Mail, Notes, or Chat", onSharePageText)
@@ -1322,6 +1401,214 @@ fun TranslatePickerDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
                     onClick = { onStartTranslate(source, target) }
                 ) { Text("Translate & Read") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+
+@Composable
+fun UnlockPdfPasswordDialog(
+    fileName: String,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onUnlock: (String) -> Unit
+) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Lock, contentDescription = null, tint = AcroRed)
+                Text("Unlock Protected PDF", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(fileName, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), maxLines = 1)
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Enter PDF Password") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(errorMessage, color = AcroRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                enabled = password.isNotEmpty(),
+                onClick = { onUnlock(password) }
+            ) { Text("Unlock PDF") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+fun JumpToPageDialog(
+    currentPage: Int,
+    pageCount: Int,
+    onDismiss: () -> Unit,
+    onJump: (Int) -> Unit
+) {
+    val safeCount = pageCount.coerceAtLeast(1)
+    var sliderVal by remember { mutableStateOf((currentPage + 1).coerceIn(1, safeCount).toFloat()) }
+    var textVal by remember { mutableStateOf(((currentPage + 1).coerceIn(1, safeCount)).toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.MenuBook, contentDescription = null, tint = AcroRed)
+                Text("Jump to Page (1 - $safeCount)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                if (safeCount > 1) {
+                    Slider(
+                        value = sliderVal,
+                        onValueChange = { v ->
+                            sliderVal = v
+                            textVal = v.toInt().coerceIn(1, safeCount).toString()
+                        },
+                        valueRange = 1f..safeCount.toFloat(),
+                        colors = SliderDefaults.colors(thumbColor = AcroRed, activeTrackColor = AcroRed)
+                    )
+                }
+                OutlinedTextField(
+                    value = textVal,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }
+                        textVal = digits
+                        digits.toIntOrNull()?.let { n ->
+                            sliderVal = n.coerceIn(1, safeCount).toFloat()
+                        }
+                    },
+                    label = { Text("Page Number") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                onClick = {
+                    val target = (textVal.toIntOrNull() ?: sliderVal.toInt()).coerceIn(1, safeCount) - 1
+                    onJump(target)
+                }
+            ) { Text("Go to Page") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+
+@Composable
+fun DisplayComfortDialog(
+    brightness: Float,
+    blueLightFilter: Float,
+    volumeKeyPaging: Boolean,
+    onBrightnessChange: (Float) -> Unit,
+    onBlueLightChange: (Float) -> Unit,
+    onToggleVolumePaging: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Brightness6, contentDescription = null, tint = AcroRed)
+                Text("Reading Comfort & Controls", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Brightness (${if (brightness < 0f) "Auto" else "${(brightness * 100).toInt()}%"})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = { onBrightnessChange(-1f) }) { Text("System Auto", fontSize = 11.sp) }
+                }
+                Slider(
+                    value = if (brightness < 0f) 0.5f else brightness,
+                    onValueChange = { onBrightnessChange(it.coerceIn(0.05f, 1.0f)) },
+                    valueRange = 0.05f..1.0f,
+                    colors = SliderDefaults.colors(thumbColor = AcroRed, activeTrackColor = AcroRed)
+                )
+                Text("Warm Blue-Light Filter (${(blueLightFilter * 100 / 0.45f).toInt()}%)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Slider(
+                    value = blueLightFilter,
+                    onValueChange = { onBlueLightChange(it) },
+                    valueRange = 0f..0.45f,
+                    colors = SliderDefaults.colors(thumbColor = Color(0xFFD97706), activeTrackColor = Color(0xFFD97706))
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Volume-Key Page Turning", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Flip pages one-handed with hardware volume keys", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                    }
+                    Switch(checked = volumeKeyPaging, onCheckedChange = onToggleVolumePaging)
+                }
+            }
+        },
+        confirmButton = {
+            Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = onDismiss) { Text("Done") }
+        }
+    )
+}
+
+@Composable
+fun FormFillerDialog(
+    fields: List<PdfFormField>,
+    onDismiss: () -> Unit,
+    onSave: (List<PdfFormField>) -> Unit
+) {
+    val editable = remember(fields) { mutableStateListOf<PdfFormField>().apply { addAll(fields) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Assignment, contentDescription = null, tint = AcroRed)
+                Text("Fill PDF Form (${editable.size} Fields)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
+        text = {
+            if (editable.isEmpty()) {
+                Text("This PDF has no interactive AcroForm fields. You can use Edit PDF → Add Text or Checkmark to fill flat forms.", fontSize = 13.sp)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    editable.forEachIndexed { idx, f ->
+                        if (f.isCheckbox) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(f.label, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                Checkbox(checked = f.isChecked, onCheckedChange = { chk -> editable[idx] = f.copy(isChecked = chk, value = if (chk) "Yes" else "Off") })
+                            }
+                        } else {
+                            OutlinedTextField(
+                                value = f.value,
+                                onValueChange = { v -> editable[idx] = f.copy(value = v) },
+                                label = { Text(f.label, fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (editable.isNotEmpty()) {
+                Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { onSave(editable.toList()) }) { Text("Apply to PDF") }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }

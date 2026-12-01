@@ -20,7 +20,7 @@ enum class AppTranslateLanguage(
     TELUGU("te", "Telugu", "తెలుగు"),
     TAMIL("ta", "Tamil", "தமிழ்")
 }
-enum class ViewMode { CONTINUOUS, SINGLE_PAGE }
+enum class ViewMode { CONTINUOUS, TWO_PAGE_SPREAD, SINGLE_PAGE }
 enum class UiFontStyle { SANS, SERIF, MONO }
 enum class WorkspaceWallpaper(val label: String, val topArgb: Int, val bottomArgb: Int) {
     NONE("Solid Clean", 0xFF323639.toInt(), 0xFF323639.toInt()),
@@ -158,6 +158,7 @@ data class MeModeConfig(
     val wallpaper: WorkspaceWallpaper = WorkspaceWallpaper.AMOLED_PURE,
     val surfaceBgArgb: Int = 0xFF1B1D22.toInt(),
     val stylusOnlyDraw: Boolean = false,
+    val volumeKeyPaging: Boolean = false,
     val pinnedReaderTools: List<String> = listOf("Liquid", "Capture", "Search", "Speak", "Theme"),
     val pinnedEditTools: List<String> = listOf("Highlight", "Draw", "Add Text", "Redact", "Sign", "Stamp")
 )
@@ -173,7 +174,19 @@ data class PhotoPageDraft(
     val colorFilter: ScanColorFilter = ScanColorFilter.MAGIC_COLOR,
     val aiFont: AiDocFont = AiDocFont.SANS,
     val canUndo: Boolean = false,
-    val canRedo: Boolean = false
+    val canRedo: Boolean = false,
+    val cropLeft: Float = 0f,
+    val cropTop: Float = 0f,
+    val cropRight: Float = 1f,
+    val cropBottom: Float = 1f
+)
+
+data class PdfFormField(
+    val name: String,
+    val label: String,
+    val value: String,
+    val isCheckbox: Boolean = false,
+    val isChecked: Boolean = false
 )
 
 data class AiReviewChange(
@@ -258,5 +271,15 @@ data class PdfUiState(
     val isTranslatingPage: Boolean = false,
     val translateError: String? = null,
     val downloadedLanguageCodes: Set<String> = emptySet(),
-    val downloadingLanguageCodes: Set<String> = emptySet()
+    val downloadingLanguageCodes: Set<String> = emptySet(),
+    val isImmersiveMode: Boolean = false,
+    val hideAnnotations: Boolean = false,
+    val pendingPasswordFileName: String? = null,
+    val pendingPasswordError: String? = null,
+    val pageJumpTrigger: Int = 0,
+    val formFields: List<PdfFormField> = emptyList(),
+    val savedSignatures: List<ByteArray> = emptyList(),
+    val readerBrightness: Float = -1f,
+    val blueLightFilter: Float = 0f,
+    val lastDeletedAnnotation: PdfAnnotation? = null
 )

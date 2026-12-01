@@ -84,6 +84,7 @@ class MainActivity : FragmentActivity() {
             val qrGalleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { viewModel.scanQrFromUri(it) } }
             val qrCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) pendingQrCamUri?.let { viewModel.scanQrFromUri(it) } }
             val vaultBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> suppressAutoLockForPicker = false; uri?.let { viewModel.backupVaultToUri(it) } }
+            val flattenSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.saveFlattenedPdfToUri(it) } }
 
             AcroFreeTheme(darkTheme = state.meConfig.isDarkUi) {
                 AcroFreeScreen(
@@ -108,6 +109,7 @@ class MainActivity : FragmentActivity() {
                     onProtectPdfReady = { pw -> pendingProtectPassword = pw; protectSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_protected.pdf") },
                     onPickQrGalleryClick = { qrGalleryLauncher.launch("image/*") },
                     onBackupVaultClick = { suppressAutoLockForPicker = true; vaultBackupLauncher.launch("DocCraft_BOSS_Vault_Backup.zip") },
+                    onFlattenPdfClick = { flattenSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_flattened.pdf") },
                     onTakeQrCameraClick = {
                         val f = File(cacheDir, "qr_${System.currentTimeMillis()}.jpg")
                         val u = FileProvider.getUriForFile(this, "${packageName}.fileprovider", f)
@@ -117,6 +119,23 @@ class MainActivity : FragmentActivity() {
                 )
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        val st = viewModel.uiState.value
+        if (st.meConfig.volumeKeyPaging && !st.isEditMode && st.pageCount > 1) {
+            when (keyCode) {
+                android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    viewModel.setCurrentPage((st.currentPage + 1).coerceAtMost(st.pageCount - 1))
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_VOLUME_UP -> {
+                    viewModel.setCurrentPage((st.currentPage - 1).coerceAtLeast(0))
+                    return true
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -48,12 +48,19 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
             geminiApiKey = vaultHistory.loadMeConfig().geminiApiKey,
             normalHistory = vaultHistory.getHistory(false),
             meHistory = vaultHistory.getHistory(true),
-            vaultFiles = vaultHistory.getVaultFiles()
+            vaultFiles = vaultHistory.getVaultFiles(),
+            savedSignatures = vaultHistory.loadSavedSignatures(),
+            openTabs = vaultHistory.loadOpenTabs().first,
+            activeTabId = vaultHistory.loadOpenTabs().second
         )
     )
     val uiState: StateFlow<PdfUiState> = _uiState.asStateFlow()
 
     private var workingFile: File = File(application.cacheDir, "current_working.pdf")
+    private val pendingEncryptedFile: File get() = File(getApplication<Application>().cacheDir, "doccraft_locked_incoming.pdf")
+    private var pendingEncryptedName: String = "Document.pdf"
+    private var pendingEncryptedSourcePath: String = ""
+    private var pendingEncryptedIsVault: Boolean = false
     private val undoStack = ArrayDeque<List<PdfAnnotation>>()
     private val redoStack = ArrayDeque<List<PdfAnnotation>>()
     private var tts: TextToSpeech? = null
@@ -72,7 +79,15 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadSampleIfEmpty() {
-        if (!hasLoadedAny) loadSampleDocument()
+        if (hasLoadedAny) return
+        val tabs = _uiState.value.openTabs
+        val target = tabs.find { it.id == _uiState.value.activeTabId } ?: tabs.lastOrNull()
+        if (target != null && File(target.cacheFilePath).exists()) {
+            hasLoadedAny = true
+            switchTab(target.id)
+        } else {
+            loadSampleDocument()
+        }
     }
 
     fun loadSampleDocument() {
@@ -118,9 +133,21 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(isLoading = false, statusMessage = "Could not read selected PDF") }
                     return@launch
                 }
+                val lowerName = name.lowercase()
+                val isConverted = lowerName.endsWith(".epub") || lowerName.endsWith(".txt")
+                if (!isConverted) {
+                    val encrypted = withContext(Dispatchers.IO) { PdfEngine.isPdfEncrypted(tmp) }
+                    if (encrypted) {
+                        withContext(Dispatchers.IO) { tmp.copyTo(pendingEncryptedFile, overwrite = true) }
+                        pendingEncryptedName = name
+                        pendingEncryptedSourcePath = uri.toString()
+                        pendingEncryptedIsVault = false
+                        _uiState.update { it.copy(isLoading = false, pendingPasswordFileName = name, pendingPasswordError = null) }
+                        return@launch
+                    }
+                }
                 withContext(Dispatchers.IO) {
-                    val lowerName = name.lowercase()
-                    if (lowerName.endsWith(".epub") || lowerName.endsWith(".txt")) {
+                    if (isConverted) {
                         val rawBytes = tmp.readBytes()
                         PdfEngine.convertTextOrEpubToPdf(rawBytes, isEpub = lowerName.endsWith(".epub"), destFile = workingFile)
                     } else {
@@ -151,6 +178,15 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         renderJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
+            val encrypted = withContext(Dispatchers.IO) { PdfEngine.isPdfEncrypted(f) }
+            if (encrypted) {
+                withContext(Dispatchers.IO) { f.copyTo(pendingEncryptedFile, overwrite = true) }
+                pendingEncryptedName = f.name
+                pendingEncryptedSourcePath = filePath
+                pendingEncryptedIsVault = true
+                _uiState.update { it.copy(isLoading = false, pendingPasswordFileName = f.name, pendingPasswordError = null) }
+                return@launch
+            }
             withContext(Dispatchers.IO) { f.copyTo(workingFile, overwrite = true) }
             val saved = vaultHistory.getHistory(true).find { it.sourcePath == filePath }
             openWorkingFile(
@@ -190,6 +226,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val count = withContext(Dispatchers.IO) { PdfEngine.getPageCount(workingFile) }
         val meta = withContext(Dispatchers.IO) { PdfEngine.readMetadata(workingFile) }
+        val forms = withContext(Dispatchers.IO) { PdfEngine.extractFormFields(workingFile) }
         if (resetState) {
             undoStack.clear()
             redoStack.clear()
@@ -219,6 +256,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 watermark = if (resetState) null else cur.watermark,
                 headerFooter = if (resetState) null else cur.headerFooter,
                 metadata = meta,
+                formFields = forms,
                 renderedPages = emptyMap(),
                 thumbnails = emptyMap(),
                 wordBoxesByPage = emptyMap(),
@@ -253,6 +291,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 (cur.openTabs + newTab).takeLast(8)
             }
+            vaultHistory.saveOpenTabs(updatedTabs, activeId)
             cur.copy(openTabs = updatedTabs, activeTabId = activeId)
         }
         persistCurrentHistory()
@@ -299,7 +338,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                         val outlines = PdfEngine.computeSuggestedOutlines(words)
                         val pageText = words.joinToString(" ") { it.text }
                         _uiState.update { s ->
-                            val trimmed = s.renderedPages.filterKeys { kotlin.math.abs(it - centerPage) <= 6 }
+                            val trimmed = s.renderedPages.filterKeys { kotlin.math.abs(it - centerPage) <= 3 }
                             s.copy(
                                 renderedPages = if (bmp != null) trimmed + (i to bmp) else trimmed,
                                 wordBoxesByPage = s.wordBoxesByPage + (i to words),
@@ -335,7 +374,10 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeTab(tabId: String) {
         val remaining = _uiState.value.openTabs.filterNot { it.id == tabId }
-        _uiState.update { it.copy(openTabs = remaining) }
+        _uiState.update {
+            vaultHistory.saveOpenTabs(remaining, it.activeTabId)
+            it.copy(openTabs = remaining)
+        }
         if (_uiState.value.activeTabId == tabId && remaining.isNotEmpty()) {
             switchTab(remaining.last().id)
         }
@@ -875,9 +917,106 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Standard Viewer & Markup Controls ---
+    fun unlockPendingPdf(password: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, pendingPasswordError = null) }
+            val unlocked = withContext(Dispatchers.IO) {
+                PdfEngine.unlockEncryptedPdf(pendingEncryptedFile, password, workingFile)
+            }
+            if (unlocked) {
+                _uiState.update { it.copy(pendingPasswordFileName = null, pendingPasswordError = null) }
+                openWorkingFile(
+                    name = pendingEncryptedName,
+                    sourcePath = pendingEncryptedSourcePath,
+                    isVault = pendingEncryptedIsVault,
+                    resetState = true
+                )
+                showStatus("Unlocked $pendingEncryptedName")
+            } else {
+                _uiState.update { it.copy(isLoading = false, pendingPasswordError = "Incorrect password — please try again") }
+            }
+        }
+    }
+
+    fun dismissPasswordPrompt() {
+        _uiState.update { it.copy(pendingPasswordFileName = null, pendingPasswordError = null) }
+    }
+
+    fun toggleImmersiveMode() {
+        _uiState.update { it.copy(isImmersiveMode = !it.isImmersiveMode) }
+    }
+
+    fun cycleViewMode() {
+        _uiState.update {
+            val next = when (it.viewMode) {
+                ViewMode.CONTINUOUS -> ViewMode.TWO_PAGE_SPREAD
+                ViewMode.TWO_PAGE_SPREAD -> ViewMode.SINGLE_PAGE
+                ViewMode.SINGLE_PAGE -> ViewMode.CONTINUOUS
+            }
+            val label = when (next) {
+                ViewMode.CONTINUOUS -> "Continuous Scroll"
+                ViewMode.TWO_PAGE_SPREAD -> "2-Page Book Spread"
+                ViewMode.SINGLE_PAGE -> "Single Page"
+            }
+            it.copy(viewMode = next, statusMessage = "View: $label")
+        }
+    }
+
+    fun setReaderBrightness(value: Float) {
+        _uiState.update { it.copy(readerBrightness = value) }
+    }
+
+    fun setBlueLightFilter(value: Float) {
+        _uiState.update { it.copy(blueLightFilter = value.coerceIn(0f, 0.45f)) }
+    }
+
+    fun saveSignatureToTray(pngBytes: ByteArray) {
+        val updated = vaultHistory.saveSignatureToTray(pngBytes)
+        _uiState.update { it.copy(savedSignatures = updated, statusMessage = "Signature saved to tray") }
+    }
+
+    fun deleteSignatureFromTray(index: Int) {
+        val updated = vaultHistory.deleteSignatureFromTray(index)
+        _uiState.update { it.copy(savedSignatures = updated) }
+    }
+
+    fun applyFormFields(updatedFields: List<PdfFormField>) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val outTmp = File(getApplication<Application>().cacheDir, "form_filled_tmp.pdf")
+                withContext(Dispatchers.IO) {
+                    PdfEngine.fillFormFields(workingFile, updatedFields, outTmp)
+                    outTmp.copyTo(workingFile, overwrite = true)
+                    runCatching { outTmp.delete() }
+                }
+                _uiState.update { it.copy(formFields = updatedFields, renderedPages = emptyMap(), isLoading = false, statusMessage = "Form fields updated") }
+                renderWindowAroundPage(_uiState.value.currentPage)
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Form update failed: ${t.message}") }
+            }
+        }
+    }
+
+    fun toggleHideAnnotations() {
+        _uiState.update {
+            val next = !it.hideAnnotations
+            it.copy(hideAnnotations = next, statusMessage = if (next) "Annotations hidden (clean view)" else "Annotations visible")
+        }
+    }
+
+    fun onVisiblePageChanged(pageIndex: Int) {
+        val maxIdx = (_uiState.value.pageCount - 1).coerceAtLeast(0)
+        val clamped = pageIndex.coerceIn(0, maxIdx)
+        if (clamped == _uiState.value.currentPage) return
+        _uiState.update { it.copy(currentPage = clamped) }
+        persistCurrentHistory()
+        renderWindowAroundPage(clamped)
+    }
+
     fun setCurrentPage(pageIndex: Int) {
         val clamped = pageIndex.coerceIn(0, (_uiState.value.pageCount - 1).coerceAtLeast(0))
-        _uiState.update { it.copy(currentPage = clamped) }
+        _uiState.update { it.copy(currentPage = clamped, pageJumpTrigger = it.pageJumpTrigger + 1) }
         persistCurrentHistory()
         renderWindowAroundPage(clamped)
         if (_uiState.value.isTranslateReaderMode) {
@@ -935,9 +1074,20 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteAnnotation(id: String) {
-        undoStack.addLast(_uiState.value.annotations)
+        val cur = _uiState.value.annotations
+        val removed = cur.find { it.id == id }
+        undoStack.addLast(cur)
         redoStack.clear()
-        _uiState.update { it.copy(annotations = it.annotations.filterNot { a -> a.id == id }, selectedAnnotationId = null, canUndo = true, canRedo = false) }
+        _uiState.update { it.copy(annotations = cur.filterNot { a -> a.id == id }, selectedAnnotationId = null, lastDeletedAnnotation = removed, canUndo = true, canRedo = false, statusMessage = "Annotation deleted") }
+    }
+
+    fun undoLastDeletedAnnotation() {
+        val removed = _uiState.value.lastDeletedAnnotation ?: return
+        _uiState.update { it.copy(annotations = it.annotations + removed, lastDeletedAnnotation = null, statusMessage = "Annotation restored") }
+    }
+
+    fun clearLastDeletedAnnotation() {
+        _uiState.update { it.copy(lastDeletedAnnotation = null) }
     }
 
     fun undo() {
@@ -1172,9 +1322,14 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     }
 
 
-    fun shareCurrentPdf(context: Context) {
+    private fun sanitizePdfName(raw: String?, fallback: String): String {
+        val base = (raw?.trim()?.takeIf { it.isNotBlank() } ?: fallback).replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+        return if (base.endsWith(".pdf", ignoreCase = true)) base else "$base.pdf"
+    }
+
+    fun shareCurrentPdf(context: Context, customName: String? = null) {
         viewModelScope.launch {
-            val out = File(context.cacheDir, _uiState.value.fileName.ifBlank { "Document.pdf" })
+            val out = File(context.cacheDir, sanitizePdfName(customName, _uiState.value.fileName.ifBlank { "Document.pdf" }))
             withContext(Dispatchers.IO) {
                 val state = _uiState.value
                 if (state.annotations.isNotEmpty() || state.watermark != null || state.headerFooter != null || state.pageRotations.isNotEmpty()) {
@@ -1187,24 +1342,63 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun shareCompressedPdf(context: Context, level: CompressionLevel = CompressionLevel.MEDIUM) {
+    fun shareCompressedPdf(context: Context, level: CompressionLevel = CompressionLevel.MEDIUM, customName: String? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val out = File(context.cacheDir, _uiState.value.fileName.removeSuffix(".pdf") + "_compressed.pdf")
+            val out = File(context.cacheDir, sanitizePdfName(customName, _uiState.value.fileName.removeSuffix(".pdf") + "_compressed.pdf"))
             withContext(Dispatchers.IO) { PdfEngine.compressPdf(workingFile, level, out) }
             _uiState.update { it.copy(isLoading = false) }
             PdfEngine.shareFile(context, out, "application/pdf", "Share Compressed PDF via")
         }
     }
 
-    fun shareProtectedPdf(context: Context, password: String) {
+    fun shareProtectedPdf(context: Context, password: String, customName: String? = null) {
         if (password.isBlank()) { showStatus("Enter a password"); return }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val out = File(context.cacheDir, _uiState.value.fileName.removeSuffix(".pdf") + "_protected.pdf")
+            val out = File(context.cacheDir, sanitizePdfName(customName, _uiState.value.fileName.removeSuffix(".pdf") + "_protected.pdf"))
             withContext(Dispatchers.IO) { PdfEngine.protectPdfWithPassword(workingFile, password, out) }
             _uiState.update { it.copy(isLoading = false) }
             PdfEngine.shareFile(context, out, "application/pdf", "Share Password-Protected PDF via")
+        }
+    }
+
+    fun saveFlattenedPdfToUri(destUri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val st = _uiState.value
+                val outTmp = File(getApplication<Application>().cacheDir, "flattened_export.pdf")
+                withContext(Dispatchers.IO) {
+                    PdfEngine.flattenPdf(workingFile, st.annotations, st.pageRotations, st.watermark, st.headerFooter, st.metadata, outTmp)
+                    getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                        outTmp.inputStream().use { inp -> inp.copyTo(out) }
+                    }
+                }
+                _uiState.update { it.copy(isLoading = false) }
+                showStatus("Saved flattened (non-editable) PDF")
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(isLoading = false) }
+                showStatus("Flatten failed: ${t.message}")
+            }
+        }
+    }
+
+    fun shareFlattenedPdf(context: Context, customName: String? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val st = _uiState.value
+                val shareFile = File(getApplication<Application>().cacheDir, sanitizePdfName(customName, st.fileName.removeSuffix(".pdf") + "_flattened.pdf"))
+                withContext(Dispatchers.IO) {
+                    PdfEngine.flattenPdf(workingFile, st.annotations, st.pageRotations, st.watermark, st.headerFooter, st.metadata, shareFile)
+                }
+                _uiState.update { it.copy(isLoading = false) }
+                PdfEngine.shareFile(context, shareFile, "application/pdf", "Share Flattened PDF")
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(isLoading = false) }
+                showStatus("Share flattened failed: ${t.message}")
+            }
         }
     }
 
