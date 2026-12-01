@@ -15,7 +15,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.acrofree.pdfstudio.ui.AcroFreeScreen
@@ -23,7 +23,7 @@ import com.acrofree.pdfstudio.ui.theme.AcroFreeTheme
 import com.acrofree.pdfstudio.viewmodel.PdfViewModel
 import java.io.File
 
-class MainActivity : FragmentActivity() {
+class MainActivity : AppCompatActivity() {
     private val viewModel: PdfViewModel by viewModels()
     private var screenOffReceiver: BroadcastReceiver? = null
     private var screenshotCallback: Any? = null
