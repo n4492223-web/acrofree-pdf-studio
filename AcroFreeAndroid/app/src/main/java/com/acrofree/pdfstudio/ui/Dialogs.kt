@@ -350,10 +350,10 @@ fun SmartCaptureDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                TabRow(selectedTabIndex = activeTab) {
-                    Tab(selected = activeTab == 0, onClick = { activeTab = 0 }, text = { Text("Image", fontSize = 11.sp) })
-                    Tab(selected = activeTab == 1, onClick = { activeTab = 1 }, text = { Text("PDF", fontSize = 11.sp) })
-                    Tab(selected = activeTab == 2, onClick = { activeTab = 2 }, text = { Text("AI Text", fontSize = 11.sp) })
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(selected = activeTab == 0, onClick = { activeTab = 0 }, label = { Text("Image", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                    FilterChip(selected = activeTab == 1, onClick = { activeTab = 1 }, label = { Text("PDF", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                    FilterChip(selected = activeTab == 2, onClick = { activeTab = 2 }, label = { Text("AI Text", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
                 }
                 if (activeTab < 2) {
                     Image(
@@ -579,11 +579,11 @@ fun MeModeVaultDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-                TabRow(selectedTabIndex = tab) {
-                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Vault", fontSize = 11.sp) })
-                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("History", fontSize = 11.sp) })
-                    Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Customize", fontSize = 11.sp) })
-                }
+             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                 FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Vault", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                 FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("History", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                 FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Customize", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+             }
                 when (tab) {
                     0 -> {
                         Button(colors = ButtonDefaults.buttonColors(containerColor = Color(draftCfg.accentColorArgb)), onClick = onImportToVault, modifier = Modifier.fillMaxWidth()) {
