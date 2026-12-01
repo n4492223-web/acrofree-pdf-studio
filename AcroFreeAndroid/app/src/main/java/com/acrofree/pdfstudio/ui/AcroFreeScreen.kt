@@ -78,7 +78,8 @@ fun AcroFreeScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-
+    var showShareDialog by remember { mutableStateOf(false) }
+    
     var showToolsSheet by remember { mutableStateOf(false) }
     var showSignDialog by remember { mutableStateOf(false) }
     var showStampDialog by remember { mutableStateOf(false) }
@@ -201,6 +202,7 @@ fun AcroFreeScreen(
                             },
                             title = { Text(state.fileName, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(start = 6.dp)) },
                             actions = {
+                            IconButton(onClick = { showShareDialog = true }) { Icon(Icons.Default.Share, "Share") }
                                 IconButton(onClick = { viewModel.undo() }, enabled = state.canUndo) { Icon(Icons.Default.Undo, "Undo", tint = Color.White) }
                                 IconButton(onClick = { viewModel.redo() }, enabled = state.canRedo) { Icon(Icons.Default.Redo, "Redo", tint = Color.White) }
                                 Button(
@@ -236,6 +238,7 @@ fun AcroFreeScreen(
                                 }
                             },
                             actions = {
+                            IconButton(onClick = { showShareDialog = true }) { Icon(Icons.Default.Share, "Share") }
                                 IconButton(onClick = { viewModel.toggleLiquidMode() }) {
                                     Icon(Icons.Default.WaterDrop, "Liquid Mode", tint = if (state.isLiquidMode) Color(0xFF22D3EE) else LocalContentColor.current)
                                 }
@@ -487,6 +490,18 @@ fun AcroFreeScreen(
     }
 
     // Dialogs & Bottom Sheets
+    if (showShareDialog) {
+        ShareOptionsDialog(
+            fileName = state.fileName,
+            currentPage = state.currentPage,
+            onDismiss = { showShareDialog = false },
+            onSharePdf = { viewModel.shareCurrentPdf(context) },
+            onShareCompressed = { viewModel.shareCompressedPdf(context) },
+            onShareProtected = { pwd -> viewModel.shareProtectedPdf(context, pwd) },
+            onSharePagePng = { viewModel.shareCurrentPageAsPng(context) },
+            onSharePageText = { viewModel.shareCurrentPageText(context) }
+        )
+    }
     if (showToolsSheet) {
         AllToolsBottomSheet(
             isEditMode = state.isEditMode,
