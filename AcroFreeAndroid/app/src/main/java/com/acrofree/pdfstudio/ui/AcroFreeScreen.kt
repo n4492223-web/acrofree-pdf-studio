@@ -214,7 +214,7 @@ fun AcroFreeScreen(
                         )
                     } else {
                         // Clean Safe Reader Mode Header
-                        TopAppBar(
+                        TopAppBar( colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF09090B), titleContentColor = Color(0xFFFAFAFA), actionIconContentColor = Color(0xFFFAFAFA), navigationIconContentColor = Color(0xFFFAFAFA)),
                             navigationIcon = {
                                 IconButton(onClick = { scope.launch { drawerState.open() } }) {
                                     Icon(Icons.Default.Menu, contentDescription = "Pages & History")
@@ -269,25 +269,7 @@ fun AcroFreeScreen(
                             }
                         )
                     }
-
-                    if (showSearchBar) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            OutlinedTextField(value = searchInput, onValueChange = { searchInput = it }, placeholder = { Text("Find in PDF...", fontSize = 13.sp) }, singleLine = true, modifier = Modifier.weight(1f))
-                            Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { viewModel.search(searchInput) }) { Text("Find", fontSize = 12.sp) }
-                            if (state.searchMatches.isNotEmpty()) {
-                                IconButton(onClick = { viewModel.stepSearch(-1) }) { Icon(Icons.Default.KeyboardArrowUp, "Prev") }
-                                IconButton(onClick = { viewModel.stepSearch(1) }) { Icon(Icons.Default.KeyboardArrowDown, "Next") }
-                            }
-                        }
-                    }
-                }
-            },
-            bottomBar = {
-                Surface(tonalElevation = 4.dp) {
+   Surface(tonalElevation = 4.dp) {
                     if (state.isEditMode) {
                         // Full Edit Mode Bottom Bar
                         Column(modifier = Modifier.background(Color(0xFF2B1517))) {
@@ -363,13 +345,30 @@ fun AcroFreeScreen(
                                 IconButton(onClick = { viewModel.zoomOut() }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.ZoomOut, "Zoom Out", modifier = Modifier.size(17.dp)) }
                                 Text("${(state.zoom * 100).toInt()}%", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { viewModel.resetZoom() }.padding(horizontal = 3.dp))
                                 IconButton(onClick = { viewModel.zoomIn() }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.ZoomIn, "Zoom In", modifier = Modifier.size(17.dp)) }
-                            }
-                            Button(colors = ButtonDefaults.buttonColors(containerColor = accentColor), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), onClick = { showToolsSheet = true }) {
+                            }                 Button(colors = ButtonDefaults.buttonColors(containerColor = accentColor), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), onClick = { showToolsSheet = true }) {
                                 Text("All Tools", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
+                    if (showSearchBar) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(value = searchInput, onValueChange = { searchInput = it }, placeholder = { Text("Find in PDF...", fontSize = 13.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                            Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { viewModel.search(searchInput) }) { Text("Find", fontSize = 12.sp) }
+                            if (state.searchMatches.isNotEmpty()) {
+                                IconButton(onClick = { viewModel.stepSearch(-1) }) { Icon(Icons.Default.KeyboardArrowUp, "Prev") }
+                                IconButton(onClick = { viewModel.stepSearch(1) }) { Icon(Icons.Default.KeyboardArrowDown, "Next") }
+                            }
+                        }
+                    }
+                }
+            },
+            bottomBar = {
+           
             }
         ) { padding ->
             Box(
