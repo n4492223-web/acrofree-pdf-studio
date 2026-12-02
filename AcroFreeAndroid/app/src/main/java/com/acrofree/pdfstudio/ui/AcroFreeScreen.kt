@@ -988,17 +988,15 @@ fun AcroFreeScreen(
     }
 
     if (showOnlineAiDialog) {
-        OnlineAiDialog(
-            enabled = state.isOnlineAiEnabled,
-            googleAccountEmail = state.geminiApiKey,
-            onDismiss = { showOnlineAiDialog = false },
-            onSignInWithGoogle = {
-                val acc = android.accounts.AccountManager.get(context).getAccountsByType("com.google").firstOrNull()?.name
-                    ?: "Google Account Connected"
-                viewModel.updateOnlineAiSettings(true, acc)
-            },
-            onToggleOnline = { on -> viewModel.updateOnlineAiSettings(on, state.geminiApiKey) }
-        )
+       OnlineAiDialog(
+enabled = state.isOnlineAiEnabled,
+apiKey = state.geminiApiKey,
+onDismiss = { showOnlineAiDialog = false },
+onOpenAiStudio = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/apikey"))) } },
+onTestAndSaveKey = { key, cb -> viewModel.testGeminiApiKey(key, cb) },
+onAskGemini = { q, cb -> viewModel.askGeminiAboutPdf(q, cb) },
+onToggleOnline = { on -> viewModel.updateOnlineAiSettings(on, state.geminiApiKey) }
+)
     }
 
     if (showTranslateDialog) {
