@@ -830,7 +830,7 @@ object PdfEngine {
         val clean = pdfContext.trim()
         if (clean.isEmpty()) return "No readable text found on this PDF yet. Try running OCR or opening a text PDF."
         val q = userPrompt.lowercase()
-        val sentences = clean.split(Regex("(?<=[.!?])\s+")).map { it.trim() }.filter { it.length > 18 }
+        val sentences = clean.split(Regex("(?<=[.!?]\)\s+")).map { it.trim() }.filter { it.length > 18 }
         return when {
             q.contains("email") || q.contains("reply") -> aiRedraftText(clean.take(1500), "email")
             q.contains("action") || q.contains("bullet") || q.contains("risk") -> aiRedraftText(clean.take(1800), "bullets")
@@ -839,7 +839,7 @@ object PdfEngine {
                 "Offline Summary:\n$top"
             }
             else -> {
-                val keywords = q.split(Regex("\W+")).filter { it.length >= 4 }.toSet()
+                val keywords = q.split(Regex("\\W+")).filter { it.length >= 4 }.toSet()
                 val matched = sentences.filter { s -> keywords.any { k -> s.lowercase().contains(k) } }.take(4)
                 if (matched.isNotEmpty()) "Relevant Excerpts (Offline AI):\n• " + matched.joinToString("\n• ")
                 else "Offline AI Overview:\n• " + sentences.take(4).joinToString("\n• ")
