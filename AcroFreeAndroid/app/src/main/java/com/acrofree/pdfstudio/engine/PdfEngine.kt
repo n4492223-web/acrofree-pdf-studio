@@ -779,24 +779,24 @@ object PdfEngine {
         }.getOrDefault(false)
     }
 
-    fun askGemini(apiKey: String, pdfContext: String, userPrompt: String): Result<String> {
-        val key = apiKey.filter { !it.isWhitespace() && it != '"' && it != '\'' }
-        if (key.length < 10) {
-            return Result.failure(IllegalArgumentException("Please paste your Google Gemini API key first."))
-        }
+    private val latestGeminiModels = listOf(
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite"
+    )
+
+    private fun callGeminiModel(key: String, modelId: String, fullPrompt: String): Result<String> {
         return runCatching {
-            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$key")
+            val encKey = java.net.URLEncoder.encode(key, "UTF-8")
+            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$encKey")
             val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                 requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("x-goog-api-key", key)
                 connectTimeout = 10000
                 readTimeout = 25000
                 doOutput = true
-            }
-            val fullPrompt = if (pdfContext.isNotBlank()) {
-                "You are DocCraft's integrated Google Gemini assistant. Answer using the PDF excerpt below clearly and concisely.\n\nPDF EXCERPT:\n${pdfContext.take(12000)}\n\nUSER REQUEST:\n$userPrompt"
-            } else {
-                userPrompt
             }
             val body = org.json.JSONObject().apply {
                 put("contents", org.json.JSONArray().put(
@@ -813,42 +813,109 @@ object PdfEngine {
                 val errMsg = runCatching {
                     org.json.JSONObject(respText).optJSONObject("error")?.optString("message")
                 }.getOrNull()?.takeIf { it.isNotBlank() } ?: "HTTP $code"
-                throw RuntimeException("Gemini API Error ($code): $errMsg")
+                throw RuntimeException("HTTP $code ($modelId): $errMsg")
             }
             val json = org.json.JSONObject(respText)
-            json.getJSONArray("candidates")
+            val parts = json.getJSONArray("candidates")
                 .getJSONObject(0)
                 .getJSONObject("content")
                 .getJSONArray("parts")
-                .getJSONObject(0)
-                .getString("text")
-                .trim()
+            val sb = StringBuilder()
+            for (i in 0 until parts.length()) {
+                val part = parts.getJSONObject(i)
+                if (!part.optBoolean("thought", false)) {
+                    val t = part.optString("text", "")
+                    if (t.isNotBlank()) {
+                        if (sb.isNotEmpty()) sb.append("\n")
+                        sb.append(t)
+                    }
+                }
+            }
+            val out = sb.toString().trim()
+            if (out.isEmpty()) throw RuntimeException("Empty reply from $modelId")
+            out
         }
     }
 
-    fun offlineSmartAiAnswer(pdfContext: String, userPrompt: String): String {
-        val clean = pdfContext.trim()
-        if (clean.isEmpty()) return "No readable text found on this PDF yet. Try running OCR or opening a text PDF."
-        val q = userPrompt.lowercase()
-        val sentences = clean.split('.', '!', '?').map { it.trim() }.filter { it.length > 18 }
-        return when {
-            q.contains("email") || q.contains("reply") -> aiRedraftText(clean.take(1500), "email")
-            q.contains("action") || q.contains("bullet") || q.contains("risk") -> aiRedraftText(clean.take(1800), "bullets")
-            q.contains("summar") || q.contains("explain") -> {
-                val top = sentences.take(5).joinToString("\n• ", prefix = "• ")
-                "Offline Summary:\n$top"
+    private fun discoverLatestGeminiModel(key: String): String? {
+        return runCatching {
+            val encKey = java.net.URLEncoder.encode(key, "UTF-8")
+            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models?key=$encKey")
+            val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("x-goog-api-key", key)
+                connectTimeout = 8000
+                readTimeout = 10000
             }
-            else -> {
-                val keywords = q.split(Regex("\\W+")).filter { it.length >= 4 }.toSet()
-                val matched = sentences.filter { s -> keywords.any { k -> s.lowercase().contains(k) } }.take(4)
-                if (matched.isNotEmpty()) "Relevant Excerpts (Offline AI):\n• " + matched.joinToString("\n• ")
-                else "Offline AI Overview:\n• " + sentences.take(4).joinToString("\n• ")
+            if (conn.responseCode !in 200..299) return@runCatching null
+            val resp = conn.inputStream.bufferedReader().use { it.readText() }
+            val arr = org.json.JSONObject(resp).optJSONArray("models") ?: return@runCatching null
+            val candidates = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val m = arr.getJSONObject(i)
+                val name = m.optString("name", "").removePrefix("models/")
+                val methods = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
+                if (name.startsWith("gemini-") && methods.contains("generateContent") &&
+                    !name.contains("image") && !name.contains("tts") && !name.contains("live") && !name.contains("embedding")
+                ) {
+                    candidates.add(name)
+                }
+            }
+            candidates.firstOrNull { it.contains("flash") } ?: candidates.firstOrNull()
+        }.getOrNull()
+    }
+
+    fun askGemini(apiKey: String, pdfContext: String, userPrompt: String): Result<String> {
+        val key = apiKey.filter { !it.isWhitespace() && it != '"' && it != '\'' }
+        if (key.length < 10) {
+            return Result.failure(IllegalArgumentException("Please paste your Google Gemini API key first."))
+        }
+        val fullPrompt = if (pdfContext.isNotBlank()) {
+            "You are DocCraft's integrated Google Gemini assistant. Answer using the PDF excerpt below clearly and concisely.\n\nPDF EXCERPT:\n${pdfContext.take(12000)}\n\nUSER REQUEST:\n$userPrompt"
+        } else {
+            userPrompt
+        }
+        var lastError: Throwable? = null
+        for (modelId in latestGeminiModels) {
+            val res = callGeminiModel(key, modelId, fullPrompt)
+            if (res.isSuccess) return res
+            lastError = res.exceptionOrNull()
+            val msg = lastError?.message.orEmpty()
+            if (msg.contains("API_KEY_INVALID", ignoreCase = true) || msg.contains("API key not valid", ignoreCase = true)) {
+                return Result.failure(lastError ?: RuntimeException("Invalid API key"))
             }
         }
+        val discovered = discoverLatestGeminiModel(key)
+        if (discovered != null && discovered !in latestGeminiModels) {
+            val res = callGeminiModel(key, discovered, fullPrompt)
+            if (res.isSuccess) return res
+            lastError = res.exceptionOrNull()
+        }
+        return Result.failure(lastError ?: RuntimeException("Unable to reach Google Gemini"))
     }
 
     fun testGeminiConnection(apiKey: String): Result<String> {
-        return askGemini(apiKey, "", "Reply with exactly: Connected to Google Gemini 2.5 Flash!")
+        val key = apiKey.filter { !it.isWhitespace() && it != '"' && it != '\'' }
+        if (key.length < 10) {
+            return Result.failure(IllegalArgumentException("Please paste your Google Gemini API key first."))
+        }
+        var lastError: Throwable? = null
+        for (modelId in latestGeminiModels) {
+            val res = callGeminiModel(key, modelId, "Reply with OK")
+            if (res.isSuccess) return Result.success("Connected to Google Gemini ($modelId)!")
+            lastError = res.exceptionOrNull()
+            val msg = lastError?.message.orEmpty()
+            if (msg.contains("API_KEY_INVALID", ignoreCase = true) || msg.contains("API key not valid", ignoreCase = true)) {
+                return Result.failure(lastError ?: RuntimeException("Invalid API key"))
+            }
+        }
+        val discovered = discoverLatestGeminiModel(key)
+        if (discovered != null) {
+            val res = callGeminiModel(key, discovered, "Reply with OK")
+            if (res.isSuccess) return Result.success("Connected to Google Gemini ($discovered)!")
+            lastError = res.exceptionOrNull()
+        }
+        return Result.failure(lastError ?: RuntimeException("Unable to reach Google Gemini"))
     }
 
     fun geminiRedraftText(apiKey: String, rawText: String, tone: String): String {
@@ -860,7 +927,7 @@ object PdfEngine {
                 "bullets" -> "Convert this excerpt into clean, scannable bullet points:"
                 else -> "Polish and clarify this text without changing its meaning:"
             }
-            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey.trim()}")
+            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey.trim()}")
             val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
@@ -909,7 +976,7 @@ object PdfEngine {
                 else -> "Summarize this text clearly:"
             }
             val onlineResult = runCatching {
-                val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey.trim()}")
+                val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey.trim()}")
                 val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")

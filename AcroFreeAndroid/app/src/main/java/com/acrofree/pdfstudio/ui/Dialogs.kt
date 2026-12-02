@@ -1100,7 +1100,7 @@ fun OnlineAiDialog(
     fun runPrompt(promptText: String) {
         if (promptText.isBlank()) return
         isAsking = true
-        geminiReply = if (isOn && keyInput.replace(Regex("[\\s\"']"), "").length >= 10) "Asking Google Gemini 2.5 Flash in background..." else "Analyzing PDF with Built-in Offline AI..."
+        geminiReply = if (isOn && keyInput.replace(Regex("[\\s\"']"), "").length >= 10) "Asking Latest Google Gemini in background..." else "Analyzing PDF with Built-in Offline AI..."
         onAskGemini(promptText.trim()) { ans ->
             isAsking = false
             geminiReply = ans
@@ -1123,7 +1123,7 @@ fun OnlineAiDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 450.dp).verticalScroll(rememberScrollState())) {
                 Text(
-                    if (isOn && testSuccess) "Engine: Live Google Gemini 2.5 Flash (100% In-App)" else "Engine: Built-In Offline Smart AI (100% In-App · Zero App Switching)",
+                    if (isOn && testSuccess) "Engine: Live Latest Google Gemini (100% In-App)" else "Engine: Built-In Offline Smart AI (100% In-App · Zero App Switching)",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isOn && testSuccess) Color(0xFF34D399) else Color(0xFF60A5FA)
@@ -1173,7 +1173,7 @@ fun OnlineAiDialog(
                 if (showKeySettings) {
                     HorizontalDivider()
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Use Online Gemini 2.5 Flash", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Text("Use Online Latest Gemini", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                         Switch(checked = isOn, onCheckedChange = { isOn = it; onToggleOnline(it) })
                     }
                     OutlinedTextField(
@@ -1188,7 +1188,7 @@ fun OnlineAiDialog(
                         enabled = !isTesting && keyInput.trim().isNotEmpty(),
                         onClick = {
                             isTesting = true
-                            testStatus = "Verifying live Gemini 2.5 Flash in background..."
+                            testStatus = "Verifying live Latest Gemini in background..."
                             onTestAndSaveKey(keyInput.trim()) { ok, msg ->
                                 isTesting = false
                                 testSuccess = ok
