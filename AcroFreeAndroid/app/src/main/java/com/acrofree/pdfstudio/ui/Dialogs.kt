@@ -1037,60 +1037,154 @@ fun PropertiesDialog(state: PdfUiState, onDismiss: () -> Unit, onSave: (PdfMetad
 
 @Composable
 fun OnlineAiDialog(
-    enabled: Boolean,
-    googleAccountEmail: String,
-    onDismiss: () -> Unit,
-    onSignInWithGoogle: () -> Unit,
-    onToggleOnline: (Boolean) -> Unit
+enabled: Boolean,
+apiKey: String,
+onDismiss: () -> Unit,
+onOpenAiStudio: () -> Unit,
+onTestAndSaveKey: (String, (Boolean, String) -> Unit) -> Unit,
+onAskGemini: (String, (String) -> Unit) -> Unit,
+onToggleOnline: (Boolean) -> Unit
 ) {
-    var isOn by remember { mutableStateOf(enabled) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Google & Gemini AI", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Built-in offline AI & ML Kit OCR always work with zero setup. Turn on Online Gemini to connect with your Google account—no API keys needed.",
-                    fontSize = 12.sp
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Online Gemini AI", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Switch(checked = isOn, onCheckedChange = { isOn = it; onToggleOnline(it) })
-                }
-                if (isOn) {
-                    if (googleAccountEmail.isNotBlank()) {
-                        Surface(
-                            color = Color(0xFF059669).copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
-                                Text("Signed in: $googleAccountEmail", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                            }
-                        }
-                    } else {
-                        Button(
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8)),
-                            onClick = onSignInWithGoogle,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.AccountCircle, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Sign in with Google", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = onDismiss) { Text("Done") }
-        }
-    )
+var isOn by remember { mutableStateOf(enabled) }
+var keyInput by remember { mutableStateOf(apiKey) }
+var isTesting by remember { mutableStateOf(false) }
+var testSuccess by remember { mutableStateOf(apiKey.trim().startsWith("AIza")) }
+var statusMessage by remember { mutableStateOf("") }
+var question by remember { mutableStateOf("") }
+var isAsking by remember { mutableStateOf(false) }
+var geminiReply by remember { mutableStateOf("") }
+
+AlertDialog(
+onDismissRequest = onDismiss,
+title = { Text("Google Gemini 2.5 Flash AI", fontWeight = FontWeight.Bold) },
+text = {
+Column(
+modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+verticalArrangement = Arrangement.spacedBy(10.dp)
+) {
+Text(
+"Built-in offline AI & ML Kit OCR always work with zero setup. Turn on Real Google Gemini AI to connect your live Gemini 2.5 Flash API key.",
+fontSize = 12.sp
+)
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
+) {
+Text("Real Google Gemini AI", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+Switch(
+checked = isOn,
+onCheckedChange = {
+isOn = it
+onToggleOnline(it)
+}
+)
+}
+if (isOn) {
+OutlinedButton(
+onClick = onOpenAiStudio,
+modifier = Modifier.fillMaxWidth()
+) {
+Text("1. Sign in to Google AI Studio (Free Key)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+}
+OutlinedTextField(
+value = keyInput,
+onValueChange = {
+keyInput = it
+testSuccess = false
+},
+label = { Text("2. Paste Gemini API Key (AIza...)", fontSize = 12.sp) },
+singleLine = true,
+modifier = Modifier.fillMaxWidth()
+)
+Button(
+colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8)),
+enabled = !isTesting && keyInput.trim().isNotEmpty(),
+onClick = {
+isTesting = true
+statusMessage = "Connecting to live Gemini 2.5 Flash..."
+onTestAndSaveKey(keyInput.trim()) { ok, msg ->
+isTesting = false
+testSuccess = ok
+statusMessage = msg
+}
+},
+modifier = Modifier.fillMaxWidth()
+) {
+Text(
+if (isTesting) "Connecting..." else "Connect & Verify Live Gemini",
+fontSize = 13.sp,
+fontWeight = FontWeight.Bold
+)
+}
+if (statusMessage.isNotEmpty()) {
+val bg = if (testSuccess) Color(0xFF059669).copy(alpha = 0.16f) else Color(0xFFDC2626).copy(alpha = 0.16f)
+val fg = if (testSuccess) Color(0xFF10B981) else Color(0xFFEF4444)
+Surface(
+color = bg,
+shape = RoundedCornerShape(8.dp),
+modifier = Modifier.fillMaxWidth()
+) {
+Text(
+text = statusMessage,
+color = fg,
+fontSize = 12.sp,
+fontWeight = FontWeight.Medium,
+modifier = Modifier.padding(10.dp)
+)
+}
+}
+if (testSuccess && keyInput.trim().startsWith("AIza")) {
+Spacer(Modifier.height(4.dp))
+Text("Ask Gemini About Current PDF", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+OutlinedTextField(
+value = question,
+onValueChange = { question = it },
+label = { Text("Ask a question about this PDF...", fontSize = 12.sp) },
+modifier = Modifier.fillMaxWidth()
+)
+Button(
+colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
+enabled = !isAsking && question.trim().isNotEmpty(),
+onClick = {
+isAsking = true
+geminiReply = "Asking Gemini..."
+onAskGemini(question.trim()) { ans ->
+isAsking = false
+geminiReply = ans
+}
+},
+modifier = Modifier.fillMaxWidth()
+) {
+Text(
+if (isAsking) "Asking Gemini..." else "Ask Gemini",
+fontSize = 13.sp,
+fontWeight = FontWeight.Bold
+)
+}
+if (geminiReply.isNotEmpty()) {
+Surface(
+color = Color(0xFF7C3AED).copy(alpha = 0.12f),
+shape = RoundedCornerShape(8.dp),
+modifier = Modifier.fillMaxWidth()
+) {
+Text(
+text = geminiReply,
+fontSize = 12.sp,
+modifier = Modifier.padding(10.dp)
+)
+}
+}
+}
+}
+}
+},
+confirmButton = {
+Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = onDismiss) {
+Text("Done")
+}
+}
+)
 }
 
 @Composable
