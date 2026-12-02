@@ -879,7 +879,41 @@ object PdfEngine {
             candidates.firstOrNull { it.contains("flash") } ?: candidates.firstOrNull()
         }.getOrNull()
     }
+fun offlineSmartAiAnswer(pdfText: String, question: String): String {
+    val clean = pdfText.trim()
+if (clean.isEmpty()) return "No readable text was found in this PDF to answer your question."
+val q = question.trim().lowercase()
+val sentences = clean.replace('\n', ' ')
+    .split(Regex("(?<=[.!?])\\s+"))
+    .map { it.trim() }
+    .filter { it.length > 10 }
+if (sentences.isEmpty()) return clean.take(600)
 
+            if (q.contains("summar") || q.contains("overview") || q.contains("key")) {
+            return buildString {
+                append("Offline Summary:\n\n")
+                sentences.take(5).forEachIndexed { idx, s -> append("${idx + 1}. $s\n") }
+            }.trim()
+        }
+        val stopWords = setOf("what", "when", "where", "which", "about", "this", "that", "with", "from", "have", "does", "into", "your", "please", "explain", "tell")
+        val keywords = q.split(Regex("[^a-z0-9]+")).filter { it.length >= 3 && it !in stopWords }.toSet()
+        val ranked = sentences.map { s ->
+            val low = s.lowercase()
+            val score = keywords.count { kw -> low.contains(kw) }
+            s to score
+        }.filter { it.second > 0 }.sortedByDescending { it.second }.take(4)
+        return if (ranked.isNotEmpty()) {
+            buildString {
+                append("Relevant excerpts from this PDF:\n\n")
+                ranked.forEach { (s, _) -> append("- $s\n") }
+            }.trim()
+        } else {
+            buildString {
+                append("No exact keyword match found offline. Key points from the document:\n\n")
+                sentences.take(4).forEachIndexed { idx, s -> append("${idx + 1}. $s\n") }
+            }.trim()
+        }
+}
     fun askGemini(apiKey: String, pdfContext: String, userPrompt: String): Result<String> {
         val key = apiKey.filter { !it.isWhitespace() && it != '"' && it != '\'' }
         if (key.length < 10) {
