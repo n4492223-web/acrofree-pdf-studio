@@ -745,6 +745,57 @@ object PdfEngine {
             }
     }
 
+    fun askGemini(apiKey: String, pdfContext: String, userPrompt: String): Result<String> {
+    val key = apiKey.trim()
+if (!key.startsWith("AIza")) {
+    return Result.failure(IllegalArgumentException("Invalid Gemini API key format (must start with AIza)."))
+}
+        return runCatching {
+val excerpt = pdfContext.trim().take(12000)
+val combinedPrompt = if (excerpt.isNotEmpty()) {
+"PDF Document Excerpt:\\n$excerpt\\n\\nUser Question:\\n$userPrompt"
+} else {
+userPrompt
+}
+val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$key")
+val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+requestMethod = "POST"
+setRequestProperty("Content-Type", "application/json")
+connectTimeout = 10000
+readTimeout = 20000
+doOutput = true
+}
+val body = org.json.JSONObject().apply {
+put("contents", org.json.JSONArray().put(
+org.json.JSONObject().put("parts", org.json.JSONArray().put(
+org.json.JSONObject().put("text", combinedPrompt)
+))
+))
+}
+conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+val code = conn.responseCode
+val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+val respText = stream.bufferedReader().use { it.readText() }
+if (code !in 200..299) {
+val errMsg = runCatching {
+org.json.JSONObject(respText).getJSONObject("error").getString("message")
+}.getOrElse { respText.ifBlank { "HTTP $code" } }
+throw IllegalStateException("Gemini API error ($code): $errMsg")
+}
+val json = org.json.JSONObject(respText)
+json.getJSONArray("candidates")
+.getJSONObject(0)
+.getJSONObject("content")
+.getJSONArray("parts")
+.getJSONObject(0)
+.getString("text")
+.trim()
+}
+}
+
+fun testGeminiConnection(apiKey: String): Result<String> {
+return askGemini(apiKey, "", "Reply with exactly: Connected to Google Gemini 2.5 Flash!")
+}
 
     fun geminiRedraftText(apiKey: String, rawText: String, tone: String): String {
         if (apiKey.isBlank() || tone == "raw") return aiRedraftText(rawText, tone)
