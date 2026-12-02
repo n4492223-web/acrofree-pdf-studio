@@ -744,12 +744,21 @@ object PdfEngine {
                 cont.resume("")
             }
     }
-
+    fun sendPdfToGeminiApp(context: Context, pdfFile: File): Boolean {
+        return runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+            val baseIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val geminiIntent = Intent(baseIntent).apply { setPackage("com.google.android.apps.bard") }
+            val targetIntent = if (geminiIntent.resolveActivity(context.packageManager) != null) geminiIntent else Intent.createChooser(baseIntent, "Send PDF to Google Gemini")
+            targetIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(targetIntent); true
+            }.getOrDefault(false)
+    }
+    
     fun askGemini(apiKey: String, pdfContext: String, userPrompt: String): Result<String> {
-    val key = apiKey.trim()
-if (!key.startsWith("AIza")) {
-    return Result.failure(IllegalArgumentException("Invalid Gemini API key format (must start with AIza)."))
-}
+        val key = apiKey.replace(Regex("[\\s\"']"), "")
+      if (key.length < 10) return Result.failure(IllegalArgumentException("Please paste your Google Gemini API key first."))  
         return runCatching {
 val excerpt = pdfContext.trim().take(12000)
 val combinedPrompt = if (excerpt.isNotEmpty()) {
