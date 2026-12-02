@@ -992,6 +992,8 @@ fun AcroFreeScreen(
 enabled = state.isOnlineAiEnabled,
 apiKey = state.geminiApiKey,
 onDismiss = { showOnlineAiDialog = false },
+onSendPdfToGeminiApp = { showOnlineAiDialog = false; viewModel.openCurrentPdfInGeminiApp(context) },
+onOpenGeminiWebWithText = { showOnlineAiDialog = false; viewModel.openGeminiWebWithPdfText(context) },
 onOpenAiStudio = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/apikey"))) } },
 onTestAndSaveKey = { key, cb -> viewModel.testGeminiApiKey(key, cb) },
 onAskGemini = { q, cb -> viewModel.askGeminiAboutPdf(q, cb) },
