@@ -780,7 +780,12 @@ object PdfEngine {
     }
 
     fun askGemini(apiKey: String, pdfContext: String, userPrompt: String): Result<String> {
-        val key = apiKey.replace(Regex("[\s"']"), "")\n        if (key.length < 10) {\n            return Result.failure(IllegalArgumentException("Please paste your Google Gemini API key first."))\n        }\n        return runCatching {\n            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$key")
+        val key = apiKey.filter { !it.isWhitespace() && it != '"' && it != '\'' }
+        if (key.length < 10) {
+            return Result.failure(IllegalArgumentException("Please paste your Google Gemini API key first."))
+        }
+        return runCatching {
+            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$key")
             val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
