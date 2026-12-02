@@ -777,13 +777,14 @@ fun AcroFreeScreen(
                             }
                         }
                     }
-                }
+                
 
                 // Warm Blue-Light Reading Comfort Overlay
                 if (state.blueLightFilter > 0.01f) {
                     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFFF9800).copy(alpha = state.blueLightFilter)))
                 }
                 if (state.pageCount > 1) { var isScrubbing by remember { mutableStateOf(false) }; var scrubberHeightPx by remember { mutableStateOf(1f) }; Box(modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(0.75f).width(28.dp).onSizeChanged { scrubberHeightPx = it.height.toFloat().coerceAtLeast(1f) }.pointerInput(state.pageCount) { detectVerticalDragGestures(onDragStart = { isScrubbing = true }, onDragEnd = { isScrubbing = false }, onDragCancel = { isScrubbing = false }, onVerticalDrag = { change, _ -> change.consume(); val fraction = (change.position.y / scrubberHeightPx).coerceIn(0f, 1f); val targetPage = (fraction * (state.pageCount - 1)).toInt().coerceIn(0, state.pageCount - 1); scope.launch { vListState.scrollToItem(targetPage) } }) }) { val progress = state.currentPage.toFloat() / (state.pageCount - 1).toFloat(); Box(modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = (progress * 200).dp).width(if (isScrubbing) 8.dp else 4.dp).height(36.dp).clip(RoundedCornerShape(4.dp)).background(if (isScrubbing) Color(0xFF3B82F6) else Color.White.copy(alpha = 0.45f))); if (isScrubbing) { Surface(color = Color(0xEE18181B), shape = RoundedCornerShape(8.dp), modifier = Modifier.align(Alignment.CenterEnd).padding(end = 34.dp)) { Text("Page ${state.currentPage + 1} / ${state.pageCount}", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) } } } }
+                }
                 if (state.searchMatches.isNotEmpty()) { Surface(color = Color(0xFF18181B), shape = RoundedCornerShape(12.dp), shadowElevation = 8.dp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) { Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { val total = state.searchMatches.size; val current = (state.currentSearchIndex + 1).coerceIn(1, total); Text("Match $current / $total", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium); TextButton(onClick = { val idx = if (state.currentSearchIndex > 0) state.currentSearchIndex - 1 else total - 1; viewModel.jumpToSearchMatch(idx) }) { Text("Prev", color = Color(0xFF60A5FA), fontSize = 12.sp) }; TextButton(onClick = { val idx = (state.currentSearchIndex + 1) % total; viewModel.jumpToSearchMatch(idx) }) { Text("Next", color = Color(0xFF60A5FA), fontSize = 12.sp) }; IconButton(onClick = { viewModel.clearSearch() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Close, contentDescription = "Close search", tint = Color.White) } } } }
                 
                 // Floating Word Selection Copy / Speak Action Bar in Reader Mode
