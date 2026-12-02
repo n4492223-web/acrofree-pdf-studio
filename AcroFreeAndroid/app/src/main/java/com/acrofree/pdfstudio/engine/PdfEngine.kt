@@ -419,11 +419,26 @@ object PdfEngine {
                                 a.points.drop(1).forEach { pt -> cs.lineTo(pt.x * width, height - pt.y * height) }
                                 cs.stroke()
                             }
-                            AnnotationTool.RECT, AnnotationTool.CIRCLE -> {
+                            AnnotationTool.RECT -> {
                                 cs.setStrokingColor(r, g, b)
                                 cs.setLineWidth(a.strokeWidth.coerceAtLeast(1.5f) * 0.7f)
                                 cs.addRect(a.x * width, height - (a.y + a.height) * height, a.width * width, a.height * height)
                                 cs.stroke()
+                            }
+                            AnnotationTool.CIRCLE -> {
+                                cs.setStrokingColor(r, g, b)
+                                cs.setLineWidth(a.strokeWidth.coerceAtLeast(1.5f) * 0.7f)
+                                val rx = (a.width * width) / 2f
+                                val ry = (a.height * height) / 2f
+                                val cx = a.x * width + rx
+                                val cy = height - (a.y + a.height) * height + ry
+                                val k = 0.55228475f
+                                cs.moveTo(cx + rx, cy)
+                                cs.curveTo(cx + rx, cy + k * ry, cx + k * rx, cy + ry, cx, cy + ry)
+                                cs.curveTo(cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy)
+                                cs.curveTo(cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry)
+                                cs.curveTo(cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy)
+                                cs.closeAndStroke()
                             }
                             AnnotationTool.TEXT, AnnotationTool.CHECKMARK -> {
                                 val content = if (a.tool == AnnotationTool.CHECKMARK) "X" else a.text
@@ -927,10 +942,11 @@ object PdfEngine {
                 "bullets" -> "Convert this excerpt into clean, scannable bullet points:"
                 else -> "Polish and clarify this text without changing its meaning:"
             }
-            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey.trim()}")
+            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
             val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                 requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("x-goog-api-key", apiKey.trim())
                 connectTimeout = 8000
                 readTimeout = 12000
                 doOutput = true
@@ -976,10 +992,11 @@ object PdfEngine {
                 else -> "Summarize this text clearly:"
             }
             val onlineResult = runCatching {
-                val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey.trim()}")
+                val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
                 val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("x-goog-api-key", apiKey.trim())
                     connectTimeout = 8000
                     readTimeout = 15000
                     doOutput = true
