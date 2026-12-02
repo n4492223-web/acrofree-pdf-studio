@@ -1040,6 +1040,8 @@ fun OnlineAiDialog(
 enabled: Boolean,
 apiKey: String,
 onDismiss: () -> Unit,
+    onSendPdfToGeminiApp: () -> Unit,
+    onOpenGeminiWebWithText: () -> Unit,
 onOpenAiStudio: () -> Unit,
 onTestAndSaveKey: (String, (Boolean, String) -> Unit) -> Unit,
 onAskGemini: (String, (String) -> Unit) -> Unit,
@@ -1048,7 +1050,8 @@ onToggleOnline: (Boolean) -> Unit
 var isOn by remember { mutableStateOf(enabled) }
 var keyInput by remember { mutableStateOf(apiKey) }
 var isTesting by remember { mutableStateOf(false) }
-var testSuccess by remember { mutableStateOf(apiKey.trim().startsWith("AIza")) }
+    val cleanSaved = apiKey.replace(Regex("[\\s\"']"), "")
+var testSuccess by remember { mutableStateOf(cleanSaved.length >= 10 && !cleanSaved.contains("@")) }
 var statusMessage by remember { mutableStateOf("") }
 var question by remember { mutableStateOf("") }
 var isAsking by remember { mutableStateOf(false) }
@@ -1066,6 +1069,15 @@ Text(
 "Built-in offline AI & ML Kit OCR always work with zero setup. Turn on Real Google Gemini AI to connect your live Gemini 2.5 Flash API key.",
 fontSize = 12.sp
 )
+
+Text("Instant Google Gemini (No API Key)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF60A5FA))
+Button(onClick = onSendPdfToGeminiApp, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))) {
+    Text("Send Full PDF to Google Gemini")
+}
+OutlinedButton(onClick = onOpenGeminiWebWithText, modifier = Modifier.fillMaxWidth()) {
+    Text("Open Gemini Web (Auto-Copy PDF)")
+}
+HorizontalDivider()
 Row(
 modifier = Modifier.fillMaxWidth(),
 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1134,7 +1146,7 @@ modifier = Modifier.padding(10.dp)
 )
 }
 }
-if (testSuccess && keyInput.trim().startsWith("AIza")) {
+if (testSuccess && keyInput.replace(Regex("[\\s\"']"), "").length >= 10) {
 Spacer(Modifier.height(4.dp))
 Text("Ask Gemini About Current PDF", fontWeight = FontWeight.Bold, fontSize = 13.sp)
 OutlinedTextField(
