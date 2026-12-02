@@ -709,7 +709,7 @@ fun AcroFreeScreen(
                             .then(
                                 if (state.activeTool == AnnotationTool.SELECT) {
                                     Modifier.pointerInput(state.zoom) {
-                                         { _, _, zoomChange, _ ->
+                                         detectTransformGestures { _, _, zoomChange, _ ->
                                             if (kotlin.math.abs(zoomChange - 1f) > 0.01f) {
                                                 val raw = state.zoom * zoomChange
                                                 val snapped = if (raw in 0.94f..1.06f && state.zoom !in 0.98f..1.02f) {
