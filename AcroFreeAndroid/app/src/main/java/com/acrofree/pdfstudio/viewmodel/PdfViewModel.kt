@@ -468,6 +468,51 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         vaultHistory.deleteVaultFile(path)
         _uiState.update { it.copy(vaultFiles = vaultHistory.getVaultFiles(), statusMessage = "Removed from Private Vault") }
     }
+    fun testGeminiApiKey(apiKey: String, onResult: (Boolean, String) -> Unit) {
+viewModelScope.launch {
+val result = withContext(Dispatchers.IO) {
+PdfEngine.testGeminiConnection(apiKey)
+}
+result.onSuccess { msg ->
+updateOnlineAiSettings(true, apiKey.trim())
+onResult(true, msg)
+}.onFailure { err ->
+onResult(false, err.message ?: "Gemini connection test failed")
+}
+}
+}
+
+fun askGeminiAboutPdf(question: String, onResult: (String) -> Unit) {
+val key = _uiState.value.geminiApiKey.trim()
+viewModelScope.launch {
+val result = withContext(Dispatchers.IO) {
+val state = _uiState.value
+val cached = state.extractedPagesText.entries
+.sortedBy { it.key }
+.joinToString("\\n\\n") { "Page ${it.key + 1}:\\n${it.value}" }
+val pdfText = if (cached.isNotBlank()) {
+cached
+} else {
+val file = workingFile
+if (file != null) {
+val total = state.pageCount.coerceAtLeast(1).coerceAtMost(10)
+(0 until total).mapNotNull { idx ->
+val txt = PdfEngine.extractTextWithAiFallback(file, idx)
+if (txt.isNotBlank()) "Page ${idx + 1}:\\n$txt" else null
+}.joinToString("\\n\\n")
+} else {
+""
+}
+}
+PdfEngine.askGemini(key, pdfText, question)
+}
+result.onSuccess { reply ->
+onResult(reply)
+}.onFailure { err ->
+onResult("Error: ${err.message ?: "Gemini request failed"}")
+}
+}
+}
 
     fun updateOnlineAiSettings(enabled: Boolean, apiKey: String) {
         val updated = _uiState.value.meConfig.copy(isOnlineAiEnabled = enabled, geminiApiKey = apiKey.trim())
