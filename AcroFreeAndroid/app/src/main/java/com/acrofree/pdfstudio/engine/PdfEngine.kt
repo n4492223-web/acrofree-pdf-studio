@@ -976,9 +976,7 @@ object PdfEngine {
             "bullets" -> "Convert this excerpt into clean, scannable bullet points:"
             else -> "Polish and clarify this text without changing its meaning:"
         }
-        return askGemini(apiKey, "", "$instruction
-
-$rawText")
+        return askGemini(apiKey, "", "$instruction\n\n$rawText")
             .getOrElse { aiRedraftText(rawText, tone) }
     }
 
@@ -1002,9 +1000,7 @@ $rawText")
                 "ppt" -> "Create a crisp 6-slide PowerPoint & Animation storyboard from this document (Slide Title, Bullet Points, Visual/Animation cue per slide):"
                 else -> "Summarize this text clearly:"
             }
-            val onlineResult = askGemini(apiKey, "", "$prompt
-
-${clean.take(12000)}").getOrNull()
+            val onlineResult = askGemini(apiKey, "", "$prompt\n\n${clean.take(12000)}").getOrNull()
             if (!onlineResult.isNullOrBlank()) return onlineResult
         }
 
