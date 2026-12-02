@@ -797,7 +797,7 @@ object PdfEngine {
     private val latestGeminiModels = listOf(
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
-        "gemini-3.6-flash",
+        "gemini-flash-latest",
         "gemini-3.5-flash-lite"
     )
 
@@ -879,17 +879,17 @@ object PdfEngine {
             candidates.firstOrNull { it.contains("flash") } ?: candidates.firstOrNull()
         }.getOrNull()
     }
-fun offlineSmartAiAnswer(pdfText: String, question: String): String {
-    val clean = pdfText.trim()
-if (clean.isEmpty()) return "No readable text was found in this PDF to answer your question."
-val q = question.trim().lowercase()
-val sentences = clean.replace('\n', ' ')
-    .split(Regex("(?<=[.!?])\\s+"))
-    .map { it.trim() }
-    .filter { it.length > 10 }
-if (sentences.isEmpty()) return clean.take(600)
 
-            if (q.contains("summar") || q.contains("overview") || q.contains("key")) {
+    fun offlineSmartAiAnswer(pdfText: String, question: String): String {
+        val clean = pdfText.trim()
+        if (clean.isEmpty()) return "No readable text was found in this PDF to answer your question."
+        val q = question.trim().lowercase()
+        val sentences = clean.replace('\n', ' ')
+            .split(Regex("(?<=[.!?])\\s+"))
+            .map { it.trim() }
+            .filter { it.length > 10 }
+        if (sentences.isEmpty()) return clean.take(600)
+        if (q.contains("summar") || q.contains("overview") || q.contains("key")) {
             return buildString {
                 append("Offline Summary:\n\n")
                 sentences.take(5).forEachIndexed { idx, s -> append("${idx + 1}. $s\n") }
@@ -913,7 +913,8 @@ if (sentences.isEmpty()) return clean.take(600)
                 sentences.take(4).forEachIndexed { idx, s -> append("${idx + 1}. $s\n") }
             }.trim()
         }
-}
+    }
+
     fun askGemini(apiKey: String, pdfContext: String, userPrompt: String): Result<String> {
         val key = apiKey.filter { !it.isWhitespace() && it != '"' && it != '\'' }
         if (key.length < 10) {
@@ -969,40 +970,16 @@ if (sentences.isEmpty()) return clean.take(600)
 
     fun geminiRedraftText(apiKey: String, rawText: String, tone: String): String {
         if (apiKey.isBlank() || tone == "raw") return aiRedraftText(rawText, tone)
-        return runCatching {
-            val instruction = when (tone) {
-                "summary" -> "Summarize this excerpt concisely in 2 clear sentences:"
-                "email" -> "Redraft this excerpt as a polite, concise professional email:"
-                "bullets" -> "Convert this excerpt into clean, scannable bullet points:"
-                else -> "Polish and clarify this text without changing its meaning:"
-            }
-            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
-            val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("x-goog-api-key", apiKey.trim())
-                connectTimeout = 8000
-                readTimeout = 12000
-                doOutput = true
-            }
-            val body = org.json.JSONObject().apply {
-                put("contents", org.json.JSONArray().put(
-                    org.json.JSONObject().put("parts", org.json.JSONArray().put(
-                        org.json.JSONObject().put("text", "$instruction\n\n$rawText")
-                    ))
-                ))
-            }
-            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val respText = conn.inputStream.bufferedReader().use { it.readText() }
-            val json = org.json.JSONObject(respText)
-            json.getJSONArray("candidates")
-                .getJSONObject(0)
-                .getJSONObject("content")
-                .getJSONArray("parts")
-                .getJSONObject(0)
-                .getString("text")
-                .trim()
-        }.getOrElse { aiRedraftText(rawText, tone) }
+        val instruction = when (tone) {
+            "summary" -> "Summarize this excerpt concisely in 2 clear sentences:"
+            "email" -> "Redraft this excerpt as a polite, concise professional email:"
+            "bullets" -> "Convert this excerpt into clean, scannable bullet points:"
+            else -> "Polish and clarify this text without changing its meaning:"
+        }
+        return askGemini(apiKey, "", "$instruction
+
+$rawText")
+            .getOrElse { aiRedraftText(rawText, tone) }
     }
 
 
@@ -1025,30 +1002,9 @@ if (sentences.isEmpty()) return clean.take(600)
                 "ppt" -> "Create a crisp 6-slide PowerPoint & Animation storyboard from this document (Slide Title, Bullet Points, Visual/Animation cue per slide):"
                 else -> "Summarize this text clearly:"
             }
-            val onlineResult = runCatching {
-                val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
-                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                    setRequestProperty("x-goog-api-key", apiKey.trim())
-                    connectTimeout = 8000
-                    readTimeout = 15000
-                    doOutput = true
-                }
-                val body = org.json.JSONObject().apply {
-                    put("contents", org.json.JSONArray().put(
-                        org.json.JSONObject().put("parts", org.json.JSONArray().put(
-                            org.json.JSONObject().put("text", "$prompt\n\n${clean.take(12000)}")
-                        ))
-                    ))
-                }
-                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                val respText = conn.inputStream.bufferedReader().use { it.readText() }
-                org.json.JSONObject(respText)
-                    .getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts")
-                    .getJSONObject(0).getString("text").trim()
-            }.getOrNull()
+            val onlineResult = askGemini(apiKey, "", "$prompt
+
+${clean.take(12000)}").getOrNull()
             if (!onlineResult.isNullOrBlank()) return onlineResult
         }
 
