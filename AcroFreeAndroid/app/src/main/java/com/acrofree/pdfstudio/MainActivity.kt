@@ -85,6 +85,7 @@ class MainActivity : AppCompatActivity() {
             val qrCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) pendingQrCamUri?.let { viewModel.scanQrFromUri(it) } }
             val vaultBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> suppressAutoLockForPicker = false; uri?.let { viewModel.backupVaultToUri(it) } }
             val flattenSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.saveFlattenedPdfToUri(it) } }
+            val unlockedSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.saveUnlockedCopyToUri(it) } }
 
             AcroFreeTheme(darkTheme = state.meConfig.isDarkUi) {
                 AcroFreeScreen(
@@ -110,6 +111,7 @@ class MainActivity : AppCompatActivity() {
                     onPickQrGalleryClick = { qrGalleryLauncher.launch("image/*") },
                     onBackupVaultClick = { suppressAutoLockForPicker = true; vaultBackupLauncher.launch("DocCraft_BOSS_Vault_Backup.zip") },
                     onFlattenPdfClick = { flattenSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_flattened.pdf") },
+                    onSaveUnlockedCopyClick = { unlockedSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_unlocked.pdf") },
                     onTakeQrCameraClick = {
                         val f = File(cacheDir, "qr_${System.currentTimeMillis()}.jpg")
                         val u = FileProvider.getUriForFile(this, "${packageName}.fileprovider", f)

@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -89,23 +91,23 @@ fun AllToolsBottomSheet(
                     Text("100% FREE", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                 }
             }
-            ToolSheetRow(Icons.Default.Shield, if (isInMeMode) "BOSS Mode Vault & Customizer" else "Enter BOSS Mode (Private Vault)", "Separate PIN, Hidden PDFs & Samsung-style UI", onOpenMeMode, Color(0xFF6366F1))
-            ToolSheetRow(Icons.Default.CameraAlt, "Photo / Camera to PDF", "Enhanced Scan or AI Editable Font + Review Mode", onPhotoToPdf, Color(0xFF06B6D4))
+            ToolSheetRow(Icons.Default.Shield, if (isInMeMode) "BOSS Mode Vault & Customizer" else "Enter BOSS Mode (Private Vault)", "Separate PIN, Hidden PDFs & Custom UI", onOpenMeMode, Color(0xFF6366F1))
+            ToolSheetRow(Icons.Default.CameraAlt, "Photo / Camera to PDF", "Enhanced Scan, 4-Edge Crop & AI Font", onPhotoToPdf, Color(0xFF06B6D4))
             ToolSheetRow(Icons.Default.Lock, "Edit & Save PIN Lock (${if (isEditLockEnabled) "ON" else "OFF"})", "4-Digit PIN & Biometric protection for edits", onSecurityLock, Color(0xFFF59E0B))
-            ToolSheetRow(Icons.Default.Translate, "Translate & Read PDF", "Read directly in Hindi, English, Urdu, Bengali, Marathi, French, Telugu & Tamil", onTranslatePdf, Color(0xFF10B981))
+            ToolSheetRow(Icons.Default.Translate, "Translate & Read PDF", "Offline Hindi, English, Urdu, Bengali, Marathi, French, Telugu & Tamil", onTranslatePdf, Color(0xFF10B981))
             ToolSheetRow(Icons.Default.AutoAwesome, "AI Mode: ${if (isOnlineAiEnabled) "Online Gemini" else "Built-in Offline"}", "Toggle Internet Gemini AI for enhanced redrafting", onOnlineAiSettings, Color(0xFF8B5CF6))
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             ToolSheetRow(Icons.Default.GridView, "Organize Pages", "Reorder, rotate, duplicate, delete, insert blank", onOrganize, Color(0xFF0EA5E9))
             ToolSheetRow(Icons.Default.CallMerge, "Combine / Merge PDFs", "Join multiple PDF files into one document", onMerge, Color(0xFF14B8A6))
             ToolSheetRow(Icons.Default.ContentCut, "Split / Extract Pages", "Save selected page ranges to a new PDF", onSplit, Color(0xFFF43F5E))
             if (isEditMode) {
-                ToolSheetRow(Icons.Default.Draw, "Fill & Sign (Draw or Photo)", "Draw signature or upload clean photo", onSign, Color(0xFFE1251B))
+                ToolSheetRow(Icons.Default.Draw, "Fill & Sign (Draw or Photo)", "3-Slot Saved Tray, Draw or Clean Photo", onSign, Color(0xFFE1251B))
                 ToolSheetRow(Icons.Default.Verified, "Add Stamp", "Approved, Confidential, Draft, Reviewed, Paid", onStamp, Color(0xFF22C55E))
             }
-            ToolSheetRow(Icons.Default.Compress, "Compress PDF Size", "Low / Medium / High size reduction", onCompressPdf, Color(0xFFF97316))
+            ToolSheetRow(Icons.Default.Compress, "Compress PDF Size", "100% offline Low / Medium / High compression", onCompressPdf, Color(0xFFF97316))
             ToolSheetRow(Icons.Default.VpnKey, "Password-Protect PDF", "Encrypt & export PDF with a password", onProtectPdf, Color(0xFFEF4444))
             ToolSheetRow(Icons.Default.VerifiedUser, "Save Flattened (Non-Editable) PDF", "Permanently lock annotations & signatures for legal sharing", onFlattenPdf, Color(0xFF059669))
-            ToolSheetRow(Icons.Default.Assignment, if (hasFormFields) "Fill Interactive PDF Form (Detected)" else "Fill Interactive PDF Form", "Fill native PDF text inputs & checkboxes directly", onFillForm, Color(0xFF3B82F6))
+            ToolSheetRow(Icons.Default.EditNote, if (hasFormFields) "Fill Interactive PDF Form (Detected)" else "Fill Interactive PDF Form", "Fill native PDF text inputs & checkboxes directly", onFillForm, Color(0xFF3B82F6))
             ToolSheetRow(Icons.Default.QrCodeScanner, "QR & Barcode Scanner", "Scan QR or barcode from camera/gallery offline", onQrScanner, Color(0xFFA855F7))
             ToolSheetRow(Icons.Default.WaterDrop, "Add Watermark", "Apply diagonal watermark to all pages", onWatermark, Color(0xFF06B6D4))
             ToolSheetRow(Icons.Default.FormatListNumbered, "Header, Footer & Page Numbers", "Auto-number every page", onHeaderFooter, Color(0xFF6366F1))
@@ -122,21 +124,30 @@ fun ToolSheetRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
-    onClick: () -> Unit, badgeColor: Color = AcroRed
+    onClick: () -> Unit,
+    badgeColor: Color = AcroRed
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 9.dp, horizontal = 8.dp),
+            .padding(vertical = 8.dp, horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Surface(color = badgeColor.copy(alpha = 0.16f), shape = RoundedCornerShape(10.dp), modifier = Modifier.size(38.dp)) { Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) { Icon(icon, contentDescription = title, tint = badgeColor, modifier = Modifier.size(21.dp)) } }
-        Column {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+        Surface(
+            color = badgeColor.copy(alpha = 0.16f),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.size(38.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(icon, contentDescription = title, tint = badgeColor, modifier = Modifier.size(21.dp))
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+            Text(subtitle, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
         }
     }
 }
@@ -240,7 +251,7 @@ fun PinLockDialog(
 fun SignaturePadDialog(
     savedSignatures: List<ByteArray>,
     onDismiss: () -> Unit,
-    onApplySignature: (ByteArray) -> Unit,
+    onApplySignature: (ByteArray, Float) -> Unit,
     onSaveSignatureToTray: (ByteArray) -> Unit,
     onDeleteSignatureFromTray: (Int) -> Unit,
     onUploadPhotoSignature: (Int) -> Unit
@@ -248,6 +259,7 @@ fun SignaturePadDialog(
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     var currentStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var inkColorArgb by remember { mutableStateOf(0xFF111827.toInt()) }
+    var sigWidthFrac by remember { mutableStateOf(0.28f) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -263,7 +275,7 @@ fun SignaturePadDialog(
                                 color = Color.White,
                                 shape = RoundedCornerShape(8.dp),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color.Gray.copy(alpha = 0.5f)),
-                                modifier = Modifier.weight(1f).height(46.dp).clickable { onApplySignature(bytes) }
+                                modifier = Modifier.weight(1f).height(46.dp).clickable { onApplySignature(bytes, sigWidthFrac) }
                             ) {
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     if (bmp != null) {
@@ -326,6 +338,11 @@ fun SignaturePadDialog(
                     }
                     TextButton(onClick = { strokes.clear(); currentStroke = emptyList() }) { Text("Clear Pad") }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("Small" to 0.18f, "Medium" to 0.28f, "Large" to 0.40f).forEach { (lbl, w) ->
+                        FilterChip(selected = sigWidthFrac == w, onClick = { sigWidthFrac = w }, label = { Text(lbl, fontSize = 10.sp) }, modifier = Modifier.weight(1f))
+                    }
+                }
                 OutlinedButton(
                     onClick = { onUploadPhotoSignature(inkColorArgb) },
                     modifier = Modifier.fillMaxWidth()
@@ -365,7 +382,7 @@ fun SignaturePadDialog(
                     bmp.recycle()
                     val sigBytes = baos.toByteArray()
                     onSaveSignatureToTray(sigBytes)
-                    onApplySignature(sigBytes)
+                    onApplySignature(sigBytes, sigWidthFrac)
                 }
             ) { Text("Place Drawn Signature") }
         },
@@ -453,6 +470,9 @@ fun PhotoToPdfDialog(
     onApplyColorFilter: (String, ScanColorFilter) -> Unit,
     onSetChangeKeep: (Int, Boolean) -> Unit,
     onSetAllKeep: (Boolean) -> Unit,
+    onRotateDraft: (String) -> Unit,
+    onMoveDraft: (String, Int) -> Unit,
+    onDeleteDraft: (String) -> Unit,
     onCompile: (AiCompileChoice) -> Unit
 ) {
     var selectedIdx by remember { mutableStateOf(0) }
@@ -493,9 +513,9 @@ fun PhotoToPdfDialog(
                     val curPage = selectedIdx.coerceIn(0, drafts.lastIndex) + 1
                     val ch = aiChanges.find { it.pageNumber == curPage }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { selectedIdx = (selectedIdx - 1 + drafts.size) % drafts.size }) { Icon(Icons.Default.ArrowBack, "Prev") }
+                        IconButton(onClick = { selectedIdx = (selectedIdx - 1 + drafts.size) % drafts.size }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Prev") }
                         Text("Page $curPage / ${drafts.size}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        IconButton(onClick = { selectedIdx = (selectedIdx + 1) % drafts.size }) { Icon(Icons.Default.ArrowForward, "Next") }
+                        IconButton(onClick = { selectedIdx = (selectedIdx + 1) % drafts.size }) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Next") }
                     }
                     if (ch != null) {
                         Surface(
@@ -621,10 +641,18 @@ fun PhotoToPdfDialog(
                             }
                         }
                     }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { onRotateDraft(cur.id) }) { Text("Rotate ${cur.rotationDeg}°", fontSize = 10.sp) }
+                        if (drafts.size > 1) {
+                            TextButton(onClick = { onMoveDraft(cur.id, -1) }) { Text("↑ Up", fontSize = 10.sp) }
+                            TextButton(onClick = { onMoveDraft(cur.id, 1) }) { Text("↓ Down", fontSize = 10.sp) }
+                        }
+                        TextButton(onClick = { onDeleteDraft(cur.id) }) { Text("Delete", color = AcroRed, fontSize = 10.sp) }
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = { onUpdateDraft(cur.id) { it.copy(useEnhanced = false, canRedo = true) } }) { Text("Undo", fontSize = 11.sp) }
                         TextButton(onClick = { onUpdateDraft(cur.id) { it.copy(useEnhanced = true) } }) { Text("Redo", fontSize = 11.sp) }
-                        TextButton(onClick = { onUpdateDraft(cur.id) { it.copy(useEnhanced = false, scanMode = PhotoScanMode.ENHANCED_PHOTO) } }) { Text("Back to Original", fontSize = 11.sp) }
+                        TextButton(onClick = { onUpdateDraft(cur.id) { it.copy(useEnhanced = false, scanMode = PhotoScanMode.ENHANCED_PHOTO) } }) { Text("Original", fontSize = 11.sp) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(onClick = onTakeCameraPhoto, modifier = Modifier.weight(1f)) { Text("+ Camera", fontSize = 11.sp) }
@@ -667,6 +695,8 @@ fun MeModeVaultDialog(
     onOpenVaultFile: (String) -> Unit,
     onDeleteVaultFile: (String) -> Unit,
     onImportToVault: () -> Unit,
+    onMoveCurrentPdfToVault: () -> Unit,
+    onChangeVaultPin: () -> Unit,
     onOpenAnyPdfInMeMode: () -> Unit,
     onBackupVault: () -> Unit,
     onOpenHistory: (HistoryEntry) -> Unit,
@@ -702,10 +732,18 @@ fun MeModeVaultDialog(
                             Spacer(Modifier.width(6.dp))
                             Text("Open Any PDF from Device", fontSize = 12.sp)
                         }
-                        OutlinedButton(onClick = onBackupVault, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Default.CloudUpload, null, modifier = Modifier.size(16.dp))
+                        OutlinedButton(onClick = onMoveCurrentPdfToVault, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.Shield, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Backup Vault to Drive / Storage (.zip)", fontSize = 12.sp)
+                            Text("Move Current Open PDF to Vault", fontSize = 12.sp)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = onBackupVault, modifier = Modifier.weight(1f)) {
+                                Text("Backup (.zip)", fontSize = 11.sp)
+                            }
+                            OutlinedButton(onClick = onChangeVaultPin, modifier = Modifier.weight(1f)) {
+                                Text("Change PIN", fontSize = 11.sp)
+                            }
                         }
                         if (state.vaultFiles.isEmpty()) {
                             Text("No hidden PDFs yet. Import private PDFs here—they are invisible outside BOSS Mode.", fontSize = 12.sp, color = Color.Gray)
@@ -823,7 +861,9 @@ fun MeModeVaultDialog(
 
 @Composable
 fun StampPickerDialog(onDismiss: () -> Unit, onSelect: (String, Int) -> Unit) {
+    val todayLabel = remember { java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date()) }
     val stamps = listOf(
+        "DATE: $todayLabel" to 0xFF0F172A.toInt(),
         "APPROVED" to 0xFF16A34A.toInt(), "CONFIDENTIAL" to 0xFFDC2626.toInt(),
         "DRAFT" to 0xFFD97706.toInt(), "REVIEWED" to 0xFF2563EB.toInt(),
         "FINAL" to 0xFF9333EA.toInt(), "PAID" to 0xFF059669.toInt()
@@ -870,7 +910,7 @@ fun OrganizePagesDialog(pageCount: Int, thumbnails: Map<Int, Bitmap>, onDismiss:
                             else Box(Modifier.height(90.dp).fillMaxWidth().background(Color.White), contentAlignment = Alignment.Center) { Text("Blank", color = Color.Gray, fontSize = 12.sp) }
                             Text("Page ${idx + 1}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Row {
-                                IconButton(onClick = { if (idx > 0) { val tmp = items[idx - 1]; items[idx - 1] = items[idx]; items[idx] = tmp } }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.ArrowBack, "Left", modifier = Modifier.size(16.dp)) }
+                                IconButton(onClick = { if (idx > 0) { val tmp = items[idx - 1]; items[idx - 1] = items[idx]; items[idx] = tmp } }, modifier = Modifier.size(28.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Left", modifier = Modifier.size(16.dp)) }
                                 IconButton(onClick = { items[idx] = item.copy(extraRotation = (item.extraRotation + 90) % 360) }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.RotateRight, "Rotate", modifier = Modifier.size(16.dp)) }
                                 IconButton(onClick = { if (items.size > 1) items.removeAt(idx) }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Delete, "Delete", tint = AcroRed, modifier = Modifier.size(16.dp)) }
                             }
@@ -1037,177 +1077,151 @@ fun PropertiesDialog(state: PdfUiState, onDismiss: () -> Unit, onSave: (PdfMetad
 
 @Composable
 fun OnlineAiDialog(
-enabled: Boolean,
-apiKey: String,
-onDismiss: () -> Unit,
-    onSendPdfToGeminiApp: () -> Unit,
-    onOpenGeminiWebWithText: () -> Unit,
-onOpenAiStudio: () -> Unit,
-onTestAndSaveKey: (String, (Boolean, String) -> Unit) -> Unit,
-onAskGemini: (String, (String) -> Unit) -> Unit,
-onToggleOnline: (Boolean) -> Unit
+    enabled: Boolean,
+    apiKey: String,
+    onDismiss: () -> Unit,
+    onTestAndSaveKey: (String, (Boolean, String) -> Unit) -> Unit,
+    onAskGemini: (String, (String) -> Unit) -> Unit,
+    onShareReply: (String) -> Unit,
+    onToggleOnline: (Boolean) -> Unit
 ) {
-var isOn by remember { mutableStateOf(enabled) }
-var keyInput by remember { mutableStateOf(apiKey) }
-var isTesting by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    var isOn by remember { mutableStateOf(enabled) }
     val cleanSaved = apiKey.replace(Regex("[\\s\"']"), "")
-var testSuccess by remember { mutableStateOf(cleanSaved.length >= 10 && !cleanSaved.contains("@")) }
-var statusMessage by remember { mutableStateOf("") }
-var question by remember { mutableStateOf("") }
-var isAsking by remember { mutableStateOf(false) }
-var geminiReply by remember { mutableStateOf("") }
+    var keyInput by remember(apiKey) { mutableStateOf(if (cleanSaved.length >= 10 && !cleanSaved.contains("@")) cleanSaved else "") }
+    var showKeySettings by remember { mutableStateOf(false) }
+    var testStatus by remember { mutableStateOf<String?>(null) }
+    var testSuccess by remember { mutableStateOf(cleanSaved.length >= 10 && !cleanSaved.contains("@")) }
+    var isTesting by remember { mutableStateOf(false) }
+    var question by remember { mutableStateOf("") }
+    var geminiReply by remember { mutableStateOf<String?>(null) }
+    var isAsking by remember { mutableStateOf(false) }
 
-AlertDialog(
-onDismissRequest = onDismiss,
-title = { Text("Google Gemini 2.5 Flash AI", fontWeight = FontWeight.Bold) },
-text = {
-Column(
-modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-verticalArrangement = Arrangement.spacedBy(10.dp)
-) {
-Text(
-"Built-in offline AI & ML Kit OCR always work with zero setup. Turn on Real Google Gemini AI to connect your live Gemini 2.5 Flash API key.",
-fontSize = 12.sp
-)
+    fun runPrompt(promptText: String) {
+        if (promptText.isBlank()) return
+        isAsking = true
+        geminiReply = if (isOn && keyInput.replace(Regex("[\\s\"']"), "").length >= 10) "Asking Google Gemini 2.5 Flash in background..." else "Analyzing PDF with Built-in Offline AI..."
+        onAskGemini(promptText.trim()) { ans ->
+            isAsking = false
+            geminiReply = ans
+        }
+    }
 
-Text("Instant Google Gemini (No API Key)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF60A5FA))
-Button(onClick = onSendPdfToGeminiApp, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))) {
-    Text("Send Full PDF to Google Gemini")
-}
-OutlinedButton(onClick = onOpenGeminiWebWithText, modifier = Modifier.fillMaxWidth()) {
-    Text("Open Gemini Web (Auto-Copy PDF)")
-}
-HorizontalDivider()
-Row(
-modifier = Modifier.fillMaxWidth(),
-horizontalArrangement = Arrangement.SpaceBetween,
-verticalAlignment = Alignment.CenterVertically
-) {
-Text("Real Google Gemini AI", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-Switch(
-checked = isOn,
-onCheckedChange = {
-isOn = it
-onToggleOnline(it)
-}
-)
-}
-if (isOn) {
-OutlinedButton(
-onClick = onOpenAiStudio,
-modifier = Modifier.fillMaxWidth()
-) {
-Text("1. Sign in to Google AI Studio (Free Key)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-}
-OutlinedTextField(
-value = keyInput,
-onValueChange = {
-keyInput = it
-testSuccess = false
-},
-label = { Text("2. Paste Gemini API Key (AIza...)", fontSize = 12.sp) },
-singleLine = true,
-modifier = Modifier.fillMaxWidth()
-)
-Button(
-colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8)),
-enabled = !isTesting && keyInput.trim().isNotEmpty(),
-onClick = {
-isTesting = true
-statusMessage = "Connecting to live Gemini 2.5 Flash..."
-onTestAndSaveKey(keyInput.trim()) { ok, msg ->
-isTesting = false
-testSuccess = ok
-statusMessage = msg
-}
-},
-modifier = Modifier.fillMaxWidth()
-) {
-Text(
-if (isTesting) "Connecting..." else "Connect & Verify Live Gemini",
-fontSize = 13.sp,
-fontWeight = FontWeight.Bold
-)
-}
-if (statusMessage.isNotEmpty()) {
-val bg = if (testSuccess) Color(0xFF059669).copy(alpha = 0.16f) else Color(0xFFDC2626).copy(alpha = 0.16f)
-val fg = if (testSuccess) Color(0xFF10B981) else Color(0xFFEF4444)
-Surface(
-color = bg,
-shape = RoundedCornerShape(8.dp),
-modifier = Modifier.fillMaxWidth()
-) {
-Text(
-text = statusMessage,
-color = fg,
-fontSize = 12.sp,
-fontWeight = FontWeight.Medium,
-modifier = Modifier.padding(10.dp)
-)
-}
-}
-if (testSuccess && keyInput.replace(Regex("[\\s\"']"), "").length >= 10) {
-Spacer(Modifier.height(4.dp))
-Text("Ask Gemini About Current PDF", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-OutlinedTextField(
-value = question,
-onValueChange = { question = it },
-label = { Text("Ask a question about this PDF...", fontSize = 12.sp) },
-modifier = Modifier.fillMaxWidth()
-)
-Button(
-colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
-enabled = !isAsking && question.trim().isNotEmpty(),
-onClick = {
-isAsking = true
-geminiReply = "Asking Gemini..."
-onAskGemini(question.trim()) { ans ->
-isAsking = false
-geminiReply = ans
-}
-},
-modifier = Modifier.fillMaxWidth()
-) {
-Text(
-if (isAsking) "Asking Gemini..." else "Ask Gemini",
-fontSize = 13.sp,
-fontWeight = FontWeight.Bold
-)
-}
-if (geminiReply.isNotEmpty()) {
-Surface(
-color = Color(0xFF7C3AED).copy(alpha = 0.12f),
-shape = RoundedCornerShape(8.dp),
-modifier = Modifier.fillMaxWidth()
-) {
-Text(
-text = geminiReply,
-fontSize = 12.sp,
-modifier = Modifier.padding(10.dp)
-)
-}
-}
-}
-}
-}
-},
-confirmButton = {
-Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = onDismiss) {
-Text("Done")
-}
-}
-)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFF8B5CF6))
+                    Text("DocCraft AI Assistant", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                TextButton(onClick = { showKeySettings = !showKeySettings }) {
+                    Text(if (showKeySettings) "Hide Key" else "API Key", fontSize = 11.sp)
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 450.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    if (isOn && testSuccess) "Engine: Live Google Gemini 2.5 Flash (100% In-App)" else "Engine: Built-In Offline Smart AI (100% In-App · Zero App Switching)",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isOn && testSuccess) Color(0xFF34D399) else Color(0xFF60A5FA)
+                )
+
+                // 4 One-Tap Quick Prompt Presets (100% In-App!)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(selected = false, onClick = { question = "Summarize this PDF clearly"; runPrompt(question) }, label = { Text("Summarize", fontSize = 10.sp) }, modifier = Modifier.weight(1f))
+                    FilterChip(selected = false, onClick = { question = "List key action items & risks"; runPrompt(question) }, label = { Text("Action Items", fontSize = 10.sp) }, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(selected = false, onClick = { question = "Explain this document in simple language"; runPrompt(question) }, label = { Text("Explain Simply", fontSize = 10.sp) }, modifier = Modifier.weight(1f))
+                    FilterChip(selected = false, onClick = { question = "Draft a polite professional reply email"; runPrompt(question) }, label = { Text("Reply Email", fontSize = 10.sp) }, modifier = Modifier.weight(1f))
+                }
+
+                OutlinedTextField(
+                    value = question,
+                    onValueChange = { question = it },
+                    placeholder = { Text("Ask anything about this PDF...", fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
+                    enabled = !isAsking && question.isNotBlank(),
+                    onClick = { runPrompt(question) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (isAsking) "Processing In-App..." else "Ask AI (Stay In App)", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+
+                if (!geminiReply.isNullOrBlank()) {
+                    Surface(color = Color.Gray.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(geminiReply!!, fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(geminiReply!!)) },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Copy", fontSize = 11.sp) }
+                                OutlinedButton(
+                                    onClick = { onShareReply(geminiReply!!) },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Share", fontSize = 11.sp) }
+                            }
+                        }
+                    }
+                }
+
+                if (showKeySettings) {
+                    HorizontalDivider()
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Use Online Gemini 2.5 Flash", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Switch(checked = isOn, onCheckedChange = { isOn = it; onToggleOnline(it) })
+                    }
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it; testStatus = null },
+                        label = { Text("Paste Gemini API Key (optional)", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
+                        enabled = !isTesting && keyInput.trim().isNotEmpty(),
+                        onClick = {
+                            isTesting = true
+                            testStatus = "Verifying live Gemini 2.5 Flash in background..."
+                            onTestAndSaveKey(keyInput.trim()) { ok, msg ->
+                                isTesting = false
+                                testSuccess = ok
+                                testStatus = msg
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (isTesting) "Verifying..." else "Connect & Verify In-App", fontSize = 12.sp) }
+                    if (!testStatus.isNullOrBlank()) {
+                        Text(testStatus!!, color = if (testSuccess) Color(0xFF34D399) else AcroRed, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = onDismiss) { Text("Close") }
+        }
+    )
 }
 
 @Composable
-fun CompressPdfDialog(onDismiss: () -> Unit, onCompress: (CompressionLevel) -> Unit) {
+fun CompressPdfDialog(fileSizeBytes: Long, onDismiss: () -> Unit, onCompress: (CompressionLevel) -> Unit) {
     var selected by remember { mutableStateOf(CompressionLevel.MEDIUM) }
+    val curKb = (fileSizeBytes / 1024L).coerceAtLeast(1L)
+    val estPct = when (selected) { CompressionLevel.LOW -> 75; CompressionLevel.MEDIUM -> 45; CompressionLevel.HIGH -> 25 }
+    val estKb = (curKb * estPct / 100L).coerceAtLeast(1L)
+    val fmt = { kb: Long -> if (kb >= 1024L) String.format("%.2f MB", kb / 1024f) else "$kb KB" }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Compress PDF Size", fontWeight = FontWeight.Bold) },
+        title = { Text("Compress PDF Size (Offline)", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Reduce PDF file size for fast sharing on WhatsApp or email:", fontSize = 12.sp)
+                Text("Current: ${fmt(curKb)}  →  Estimated: ~${fmt(estKb)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF34D399))
                 CompressionLevel.entries.forEach { lvl ->
                     Row(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { selected = lvl }.padding(8.dp),
@@ -1629,6 +1643,7 @@ fun DisplayComfortDialog(
     onBrightnessChange: (Float) -> Unit,
     onBlueLightChange: (Float) -> Unit,
     onToggleVolumePaging: (Boolean) -> Unit,
+    onApplyNightPreset: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -1658,6 +1673,9 @@ fun DisplayComfortDialog(
                     valueRange = 0f..0.45f,
                     colors = SliderDefaults.colors(thumbColor = Color(0xFFD97706), activeTrackColor = Color(0xFFD97706))
                 )
+                OutlinedButton(onClick = onApplyNightPreset, modifier = Modifier.fillMaxWidth()) {
+                    Text("1-Tap Night Comfort Preset (Dark + Warm)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Volume-Key Page Turning", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -1677,14 +1695,15 @@ fun DisplayComfortDialog(
 fun FormFillerDialog(
     fields: List<PdfFormField>,
     onDismiss: () -> Unit,
-    onSave: (List<PdfFormField>) -> Unit
+    onSave: (List<PdfFormField>, Boolean) -> Unit
 ) {
     val editable = remember(fields) { mutableStateListOf<PdfFormField>().apply { addAll(fields) } }
+    var flattenAfter by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.Assignment, contentDescription = null, tint = AcroRed)
+                Icon(Icons.Default.EditNote, contentDescription = null, tint = AcroRed)
                 Text("Fill PDF Form (${editable.size} Fields)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         },
@@ -1714,9 +1733,24 @@ fun FormFillerDialog(
         },
         confirmButton = {
             if (editable.isNotEmpty()) {
-                Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { onSave(editable.toList()) }) { Text("Apply to PDF") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        for (i in editable.indices) editable[i] = editable[i].copy(value = "", isChecked = false)
+                    }) { Text("Reset", fontSize = 11.sp) }
+                    Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { onSave(editable.toList(), flattenAfter) }) {
+                        Text(if (flattenAfter) "Apply & Lock" else "Apply", fontSize = 12.sp)
+                    }
+                }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        dismissButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (editable.isNotEmpty()) {
+                    Checkbox(checked = flattenAfter, onCheckedChange = { flattenAfter = it })
+                    Text("Flatten", fontSize = 11.sp)
+                }
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        }
     )
 }

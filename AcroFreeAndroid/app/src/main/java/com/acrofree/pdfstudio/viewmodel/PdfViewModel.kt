@@ -2,9 +2,6 @@ package com.acrofree.pdfstudio.viewmodel
 
 import android.app.Application
 import android.content.Context
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.CancellationSignal
@@ -54,7 +51,9 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
             vaultFiles = vaultHistory.getVaultFiles(),
             savedSignatures = vaultHistory.loadSavedSignatures(),
             openTabs = vaultHistory.loadOpenTabs().first,
-            activeTabId = vaultHistory.loadOpenTabs().second
+            activeTabId = vaultHistory.loadOpenTabs().second,
+            readerBrightness = vaultHistory.loadMeConfig().savedBrightness,
+            blueLightFilter = vaultHistory.loadMeConfig().savedBlueLight
         )
     )
     val uiState: StateFlow<PdfUiState> = _uiState.asStateFlow()
@@ -75,7 +74,31 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     init {
         runCatching {
             tts = TextToSpeech(application) { status ->
-                if (status == TextToSpeech.SUCCESS) runCatching { tts?.language = Locale.getDefault() }
+                if (status == TextToSpeech.SUCCESS) {
+                    runCatching {
+                        tts?.language = Locale.getDefault()
+                        tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {}
+                            override fun onError(utteranceId: String?) {
+                                _uiState.update { it.copy(isSpeaking = false, isPreparingTts = false) }
+                            }
+                            override fun onDone(utteranceId: String?) {
+                                if (utteranceId == "doccraft_page_tts") {
+                                    val st = _uiState.value
+                                    if (st.isSpeaking && st.ttsAutoAdvance && st.currentPage + 1 < st.pageCount) {
+                                        val nextPg = st.currentPage + 1
+                                        viewModelScope.launch {
+                                            setCurrentPage(nextPg)
+                                            speakPageWithOptions(nextPg)
+                                        }
+                                    } else {
+                                        _uiState.update { it.copy(isSpeaking = false) }
+                                    }
+                                }
+                            }
+                        })
+                    }
+                }
             }
         }
         refreshDownloadedLanguagePacks()
@@ -419,40 +442,54 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         unlockAndEnterMeMode()
     }
 
-    fun unlockAndEnterMeMode() { runCatching {
-        val meHist = vaultHistory.getHistory(true)
-        val vaultList = vaultHistory.getVaultFiles()
-        _uiState.update {
-            it.copy(
-                isInMeMode = true,
-                isMeUnlocked = true,
-                isEditMode = false,
-                meHistory = meHist,
-                vaultFiles = vaultList,
-                statusMessage = "BOSS Mode Vault unlocked"
-            )
-        }
-    }.onFailure { showStatus("Vault ready") } }
-
-    fun lockMeModeNow() { runCatching {
-        if (_uiState.value.isInMeMode || _uiState.value.isMeUnlocked) {
-            persistCurrentHistory()
+    fun unlockAndEnterMeMode() {
+        runCatching {
+            val meHist = vaultHistory.getHistory(true)
+            val vaultList = vaultHistory.getVaultFiles()
             _uiState.update {
                 it.copy(
-                    isInMeMode = false,
-                    isMeUnlocked = false,
+                    isInMeMode = true,
+                    isMeUnlocked = true,
                     isEditMode = false,
-                    statusMessage = "BOSS Mode Vault locked"
+                    meHistory = meHist,
+                    vaultFiles = vaultList,
+                    statusMessage = "BOSS Mode Vault unlocked"
                 )
             }
-            val normalLast = vaultHistory.getHistory(false).firstOrNull()
-            if (normalLast != null && (normalLast.isVaultFile || File(normalLast.sourcePath).exists())) {
-                openHistoryEntry(normalLast)
-            } else {
-                loadSampleDocument()
+            val lastBoss = vaultHistory.loadLastBossVaultSession()
+            if (lastBoss != null && File(lastBoss.first).exists()) {
+                openVaultFile(lastBoss.first, startPage = lastBoss.second)
+            }
+        }.onFailure {
+            showStatus("Vault ready")
+        }
+    }
+
+    fun lockMeModeNow() {
+        runCatching {
+            if (_uiState.value.isInMeMode || _uiState.value.isMeUnlocked) {
+                val cur = _uiState.value
+                if (cur.isCurrentVaultFile && cur.currentSourcePath.isNotBlank() && File(cur.currentSourcePath).exists()) {
+                    vaultHistory.saveLastBossVaultSession(cur.currentSourcePath, cur.currentPage)
+                }
+                persistCurrentHistory()
+                _uiState.update {
+                    it.copy(
+                        isInMeMode = false,
+                        isMeUnlocked = false,
+                        isEditMode = false,
+                        statusMessage = "BOSS Mode Vault locked"
+                    )
+                }
+                val normalLast = vaultHistory.getHistory(false).firstOrNull()
+                if (normalLast != null && (normalLast.isVaultFile || File(normalLast.sourcePath).exists())) {
+                    openHistoryEntry(normalLast)
+                } else {
+                    loadSampleDocument()
+                }
             }
         }
-    } }
+    }
 
     fun importPdfToVault(uri: Uri) {
         viewModelScope.launch {
@@ -471,67 +508,74 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         vaultHistory.deleteVaultFile(path)
         _uiState.update { it.copy(vaultFiles = vaultHistory.getVaultFiles(), statusMessage = "Removed from Private Vault") }
     }
+
     fun testGeminiApiKey(apiKey: String, onResult: (Boolean, String) -> Unit) {
-viewModelScope.launch {
-val result = withContext(Dispatchers.IO) {
-PdfEngine.testGeminiConnection(apiKey)
-}
-result.onSuccess { msg ->
-updateOnlineAiSettings(true, apiKey.trim())
-onResult(true, msg)
-}.onFailure { err ->
-onResult(false, err.message ?: "Gemini connection test failed")
-}
-}
-}
-    fun openCurrentPdfInGeminiApp(context: Context) {
-        val file = workingFile ?: return
         viewModelScope.launch {
-            val out = withContext(Dispatchers.IO) { file.copyTo(File(context.cacheDir, "gemini_share.pdf"), overwrite = true) }
-            PdfEngine.sendPdfToGeminiApp(context, out); showStatus("Opening PDF in Google Gemini...")
+            val res = withContext(Dispatchers.IO) { PdfEngine.testGeminiConnection(apiKey) }
+            res.fold(
+                onSuccess = { reply ->
+                    updateOnlineAiSettings(true, apiKey.trim())
+                    onResult(true, reply)
+                },
+                onFailure = { err ->
+                    onResult(false, err.message ?: "Connection failed")
+                }
+            )
         }
     }
+
+    fun openCurrentPdfInGeminiApp(context: Context) {
+        viewModelScope.launch {
+            val out = File(context.cacheDir, sanitizePdfName(null, _uiState.value.fileName.ifBlank { "Document.pdf" }))
+            withContext(Dispatchers.IO) { workingFile.copyTo(out, overwrite = true) }
+            PdfEngine.sendPdfToGeminiApp(context, out)
+            showStatus("Opening PDF in Google Gemini...")
+        }
+    }
+
     fun openGeminiWebWithPdfText(context: Context) {
         viewModelScope.launch {
-            val txt = withContext(Dispatchers.IO) { val st = _uiState.value; val cached = st.extractedPagesText.entries.sortedBy { it.key }.joinToString("\n\n") { it.value }; cached.ifBlank { val f = workingFile ?: return@withContext ""; (0 until st.pageCount.coerceIn(1, 10)).mapNotNull { PdfEngine.extractTextWithAiFallback(f, it).takeIf { t -> t.isNotBlank() } }.joinToString("\n\n") } }
-            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PDF Text", "Analyze and summarize this PDF:\n\n${txt.take(15000)}"))
-            showStatus("PDF text copied! Paste directly into Google Gemini"); context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://gemini.google.com/app")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val page = _uiState.value.currentPage
+            val txt = withContext(Dispatchers.IO) {
+                val all = runCatching { PdfEngine.extractAllText(workingFile).joinToString("\n\n") }.getOrDefault("")
+                if (all.isNotBlank()) all else PdfEngine.extractTextWithAiFallback(workingFile, page)
+            }
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("DocCraft PDF", "Analyze and summarize this PDF:\n\n${txt.take(15000)}"))
+            showStatus("PDF text copied! Paste directly into Google Gemini")
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://gemini.google.com/app"))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
         }
     }
-    
-fun askGeminiAboutPdf(question: String, onResult: (String) -> Unit) {
+
+    fun askGeminiAboutPdf(question: String, onResult: (String) -> Unit) {
         val st = _uiState.value
-    val key = st.geminiApiKey.replace(Regex("[\\s\"']"), "")
-    if (!st.isOnlineAiEnabled || key.length < 10) { onResult("Please enable Online AI and paste your Google Gemini API key first."); return }
-viewModelScope.launch {
-val result = withContext(Dispatchers.IO) {
-val state = _uiState.value
-val cached = state.extractedPagesText.entries
-.sortedBy { it.key }
-.joinToString("\\n\\n") { "Page ${it.key + 1}:\\n${it.value}" }
-val pdfText = if (cached.isNotBlank()) {
-cached
-} else {
-val file = workingFile
-if (file != null) {
-val total = state.pageCount.coerceAtLeast(1).coerceAtMost(10)
-(0 until total).mapNotNull { idx ->
-val txt = PdfEngine.extractTextWithAiFallback(file, idx)
-if (txt.isNotBlank()) "Page ${idx + 1}:\\n$txt" else null
-}.joinToString("\\n\\n")
-} else {
-""
-}
-}
-PdfEngine.askGemini(key, pdfText, question)
-}
-result.onSuccess { reply ->
-onResult(reply)
-}.onFailure { err ->
-onResult("Error: ${err.message ?: "Gemini request failed"}")
-}
-}
-}
+        val key = st.geminiApiKey.replace(Regex("[\\s\"']"), "")
+        viewModelScope.launch {
+            val page = st.currentPage
+            val pdfText = withContext(Dispatchers.IO) {
+                val all = runCatching { PdfEngine.extractAllText(workingFile).joinToString("\n\n") }.getOrDefault("")
+                if (all.isNotBlank()) all else PdfEngine.extractTextWithAiFallback(workingFile, page)
+            }
+            if (st.isOnlineAiEnabled && key.length >= 10) {
+                val res = withContext(Dispatchers.IO) { PdfEngine.askGemini(key, pdfText, question) }
+                res.fold(
+                    onSuccess = { onResult(it) },
+                    onFailure = { err ->
+                        val fallback = withContext(Dispatchers.IO) { PdfEngine.offlineSmartAiAnswer(pdfText, question) }
+                        onResult("Online Gemini unreachable (${err.message ?: "offline"}) — Built-in AI answer:\n\n$fallback")
+                    }
+                )
+            } else {
+                val ans = withContext(Dispatchers.IO) { PdfEngine.offlineSmartAiAnswer(pdfText, question) }
+                onResult(ans)
+            }
+        }
+    }
 
     fun updateOnlineAiSettings(enabled: Boolean, apiKey: String) {
         val updated = _uiState.value.meConfig.copy(isOnlineAiEnabled = enabled, geminiApiKey = apiKey.trim())
@@ -728,6 +772,17 @@ onResult("Error: ${err.message ?: "Gemini request failed"}")
                         isTranslatingPage = false,
                         translateError = err.message ?: "Translation failed. Connect to internet once to download the ${dst.displayName} language pack."
                     )
+                }
+            }
+        }
+    }
+
+    fun ensureLiquidTextForPage(page: Int) {
+        if (_uiState.value.extractedPagesText[page].isNullOrBlank()) {
+            viewModelScope.launch {
+                val aiText = withContext(Dispatchers.IO) { PdfEngine.extractTextWithAiFallback(workingFile, page) }
+                if (aiText.isNotBlank()) {
+                    _uiState.update { s -> s.copy(extractedPagesText = s.extractedPagesText + (page to aiText)) }
                 }
             }
         }
@@ -982,7 +1037,7 @@ onResult("Error: ${err.message ?: "Gemini request failed"}")
                 PdfEngine.unlockEncryptedPdf(pendingEncryptedFile, password, workingFile)
             }
             if (unlocked) {
-                _uiState.update { it.copy(pendingPasswordFileName = null, pendingPasswordError = null) }
+                _uiState.update { it.copy(pendingPasswordFileName = null, pendingPasswordError = null, wasUnlockedFromPassword = true) }
                 openWorkingFile(
                     name = pendingEncryptedName,
                     sourcePath = pendingEncryptedSourcePath,
@@ -1021,11 +1076,120 @@ onResult("Error: ${err.message ?: "Gemini request failed"}")
     }
 
     fun setReaderBrightness(value: Float) {
-        _uiState.update { it.copy(readerBrightness = value) }
+        val updatedCfg = _uiState.value.meConfig.copy(savedBrightness = value)
+        vaultHistory.saveMeConfig(updatedCfg)
+        _uiState.update { it.copy(readerBrightness = value, meConfig = updatedCfg) }
     }
 
     fun setBlueLightFilter(value: Float) {
-        _uiState.update { it.copy(blueLightFilter = value.coerceIn(0f, 0.45f)) }
+        val clamped = value.coerceIn(0f, 0.45f)
+        val updatedCfg = _uiState.value.meConfig.copy(savedBlueLight = clamped)
+        vaultHistory.saveMeConfig(updatedCfg)
+        _uiState.update { it.copy(blueLightFilter = clamped, meConfig = updatedCfg) }
+    }
+
+    fun applyNightComfortPreset() {
+        val updatedCfg = _uiState.value.meConfig.copy(savedBlueLight = 0.24f)
+        vaultHistory.saveMeConfig(updatedCfg)
+        _uiState.update { it.copy(readingTheme = ReadingTheme.DARK, blueLightFilter = 0.24f, meConfig = updatedCfg, statusMessage = "Night Comfort preset active") }
+        persistCurrentHistory()
+    }
+
+    fun cycleLiquidFontStyle() {
+        _uiState.update {
+            val next = when (it.liquidFontStyle) {
+                UiFontStyle.SANS -> UiFontStyle.SERIF
+                UiFontStyle.SERIF -> UiFontStyle.MONO
+                UiFontStyle.MONO -> UiFontStyle.SANS
+            }
+            it.copy(liquidFontStyle = next)
+        }
+    }
+
+    fun cycleEditSizeLevel() {
+        _uiState.update {
+            val next = (it.editSizeLevel + 1) % 3
+            val lbl = when (next) { 0 -> "Small"; 1 -> "Medium"; else -> "Large" }
+            it.copy(editSizeLevel = next, statusMessage = "Tool size: $lbl")
+        }
+    }
+
+    fun selectAnnotation(id: String?) {
+        _uiState.update { it.copy(selectedAnnotationId = id) }
+    }
+
+    fun updateAnnotationText(id: String, newText: String) {
+        _uiState.update { st ->
+            st.copy(annotations = st.annotations.map { if (it.id == id) it.copy(text = newText) else it }, statusMessage = "Note updated")
+        }
+    }
+
+    fun setPendingSignatureWithWidth(pngBytes: ByteArray, widthFrac: Float) {
+        _uiState.update {
+            it.copy(
+                pendingSignatureBytes = pngBytes,
+                pendingSignatureWidth = widthFrac.coerceIn(0.16f, 0.45f),
+                activeTool = AnnotationTool.SIGNATURE,
+                statusMessage = "Tap on the PDF to place your signature"
+            )
+        }
+    }
+
+    fun toggleStarHistoryEntry(sourcePath: String) {
+        val isMe = _uiState.value.isInMeMode
+        val updated = vaultHistory.toggleStarHistory(isMe, sourcePath)
+        _uiState.update {
+            if (isMe) it.copy(meHistory = updated) else it.copy(normalHistory = updated)
+        }
+    }
+
+    fun saveCurrentPdfToVault() {
+        viewModelScope.launch {
+            val name = _uiState.value.fileName.ifBlank { "Private_Document.pdf" }
+            val saved = withContext(Dispatchers.IO) { vaultHistory.copyFileToVault(workingFile, name) }
+            if (saved != null) {
+                vaultHistory.saveLastBossVaultSession(saved.absolutePath, _uiState.value.currentPage)
+                _uiState.update { it.copy(vaultFiles = vaultHistory.getVaultFiles(), statusMessage = "Saved '$name' to BOSS Mode Vault") }
+            } else {
+                showStatus("Could not move PDF to Vault")
+            }
+        }
+    }
+
+    fun saveUnlockedCopyToUri(destUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                        workingFile.inputStream().use { inp -> inp.copyTo(out) }
+                    }
+                }
+                showStatus("Saved permanent unlocked PDF copy")
+            }.onFailure { showStatus("Save failed: ${it.message}") }
+        }
+    }
+
+    fun rotatePhotoDraft(id: String) {
+        _uiState.update { st ->
+            st.copy(photoDrafts = st.photoDrafts.map { if (it.id == id) it.copy(rotationDeg = (it.rotationDeg + 90) % 360) else it })
+        }
+    }
+
+    fun movePhotoDraft(id: String, delta: Int) {
+        _uiState.update { st ->
+            val list = st.photoDrafts.toMutableList()
+            val idx = list.indexOfFirst { it.id == id }
+            val target = idx + delta
+            if (idx in list.indices && target in list.indices) {
+                val item = list.removeAt(idx)
+                list.add(target, item)
+            }
+            st.copy(photoDrafts = list)
+        }
+    }
+
+    fun deletePhotoDraft(id: String) {
+        _uiState.update { st -> st.copy(photoDrafts = st.photoDrafts.filterNot { it.id == id }) }
     }
 
     fun saveSignatureToTray(pngBytes: ByteArray) {
@@ -1038,17 +1202,32 @@ onResult("Error: ${err.message ?: "Gemini request failed"}")
         _uiState.update { it.copy(savedSignatures = updated) }
     }
 
-    fun applyFormFields(updatedFields: List<PdfFormField>) {
+    fun applyFormFields(updatedFields: List<PdfFormField>, flattenAfter: Boolean = false) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             try {
+                val st = _uiState.value
                 val outTmp = File(getApplication<Application>().cacheDir, "form_filled_tmp.pdf")
                 withContext(Dispatchers.IO) {
                     PdfEngine.fillFormFields(workingFile, updatedFields, outTmp)
-                    outTmp.copyTo(workingFile, overwrite = true)
+                    if (flattenAfter) {
+                        val flatTmp = File(getApplication<Application>().cacheDir, "form_flat_tmp.pdf")
+                        PdfEngine.flattenPdf(outTmp, st.annotations, st.pageRotations, st.watermark, st.headerFooter, st.metadata, flatTmp)
+                        flatTmp.copyTo(workingFile, overwrite = true)
+                        runCatching { flatTmp.delete() }
+                    } else {
+                        outTmp.copyTo(workingFile, overwrite = true)
+                    }
                     runCatching { outTmp.delete() }
                 }
-                _uiState.update { it.copy(formFields = updatedFields, renderedPages = emptyMap(), isLoading = false, statusMessage = "Form fields updated") }
+                _uiState.update {
+                    it.copy(
+                        formFields = if (flattenAfter) emptyList() else updatedFields,
+                        renderedPages = emptyMap(),
+                        isLoading = false,
+                        statusMessage = if (flattenAfter) "Form filled & permanently flattened!" else "Form fields updated"
+                    )
+                }
                 renderWindowAroundPage(_uiState.value.currentPage)
             } catch (t: Throwable) {
                 _uiState.update { it.copy(isLoading = false, statusMessage = "Form update failed: ${t.message}") }
@@ -1079,6 +1258,9 @@ onResult("Error: ${err.message ?: "Gemini request failed"}")
         renderWindowAroundPage(clamped)
         if (_uiState.value.isTranslateReaderMode) {
             translateCurrentPage(clamped)
+        }
+        if (_uiState.value.isLiquidMode) {
+            ensureLiquidTextForPage(clamped)
         }
     }
 
@@ -1169,27 +1351,47 @@ onResult("Error: ${err.message ?: "Gemini request failed"}")
     fun applyHeaderFooter(config: HeaderFooterConfig?) = _uiState.update { it.copy(headerFooter = config, statusMessage = if (config != null) "Header & page numbers applied" else "Cleared") }
     fun updateMetadata(meta: PdfMetadata) = _uiState.update { it.copy(metadata = meta, statusMessage = "Metadata updated") }
 
-    fun search(query: String) { if (query.isBlank()) { clearSearch(); return }; val trimmed = query.trim()
+    fun search(query: String) {
+        if (query.isBlank()) {
+            clearSearch()
+            return
+        }
         viewModelScope.launch {
             try {
-                val matches = withContext(Dispatchers.IO) { PdfEngine.searchText(workingFile, trimmed) }
+                val matches = withContext(Dispatchers.IO) { PdfEngine.searchText(workingFile, query.trim()) }
                 _uiState.update {
                     it.copy(
-                        searchQuery = trimmed,
+                        searchQuery = query.trim(),
                         searchMatches = matches,
                         currentSearchIndex = if (matches.isNotEmpty()) 0 else -1,
-                        statusMessage = if (matches.isEmpty()) "No matches found" else "Found ${matches.size} match(es)"
+                        statusMessage = if (matches.isEmpty()) "No matches found" else "Found ${matches.size} match(es) — Match 1/${matches.size}"
                     )
-                }; matches.firstOrNull()?.let { setCurrentPage(it.pageIndex) }
+                }
+                matches.firstOrNull()?.let { setCurrentPage(it.pageIndex) }
             } catch (t: Throwable) { showStatus("Search failed: ${t.message ?: "Error"}") }
         }
     }
 
     fun stepSearch(delta: Int) {
         val matches = _uiState.value.searchMatches
-        if (matches.isEmpty()) return; val cur = _uiState.value.currentSearchIndex.coerceAtLeast(0); val next = (cur + delta + matches.size) % matches.size; _uiState.update { it.copy(currentSearchIndex = next) }; setCurrentPage(matches[next].pageIndex) 
+        if (matches.isEmpty()) return
+        val cur = _uiState.value.currentSearchIndex.coerceAtLeast(0)
+        val next = (cur + delta + matches.size) % matches.size
+        _uiState.update { it.copy(currentSearchIndex = next) }
+        setCurrentPage(matches[next].pageIndex)
     }
-    fun jumpToSearchMatch(index: Int) { val matches = _uiState.value.searchMatches; if (index !in matches.indices) return; _uiState.update { it.copy(currentSearchIndex = index) }; setCurrentPage(matches[index].pageIndex) }    fun clearSearch() { _uiState.update { it.copy(searchQuery = "", searchMatches = emptyList(), currentSearchIndex = -1) } }
+
+    fun jumpToSearchMatch(index: Int) {
+        val matches = _uiState.value.searchMatches
+        if (index !in matches.indices) return
+        _uiState.update { it.copy(currentSearchIndex = index) }
+        setCurrentPage(matches[index].pageIndex)
+    }
+
+    fun clearSearch() {
+        _uiState.update { it.copy(searchQuery = "", searchMatches = emptyList(), currentSearchIndex = -1) }
+    }
+
     fun speakText(text: String) {
         if (text.isBlank()) return
         runCatching {
@@ -1198,31 +1400,69 @@ onResult("Error: ${err.message ?: "Gemini request failed"}")
         }
     }
 
+    fun cycleSpeechRate() {
+        val next = when (_uiState.value.speechRate) {
+            0.75f -> 1.0f
+            1.0f -> 1.25f
+            1.25f -> 1.5f
+            1.5f -> 2.0f
+            else -> 0.75f
+        }
+        _uiState.update { it.copy(speechRate = next, statusMessage = "Read Aloud speed: ${next}x") }
+        if (_uiState.value.isSpeaking) speakPageWithOptions(_uiState.value.currentPage)
+    }
+
+    fun toggleTtsAutoAdvance() {
+        _uiState.update { it.copy(ttsAutoAdvance = !it.ttsAutoAdvance) }
+    }
+
+    fun setTtsSpokenLanguage(lang: AppTranslateLanguage?) {
+        _uiState.update { it.copy(ttsSpokenLanguage = lang, statusMessage = if (lang == null) "Read Aloud: Original language" else "Read Aloud audio: ${lang.displayName} (background translate)") }
+        if (_uiState.value.isSpeaking) speakPageWithOptions(_uiState.value.currentPage)
+    }
+
     fun toggleReadAloud() {
-        if (_uiState.value.isSpeaking) {
+        if (_uiState.value.isSpeaking || _uiState.value.isPreparingTts) {
             runCatching { tts?.stop() }
-            _uiState.update { it.copy(isSpeaking = false, statusMessage = "Stopped reading aloud") }
+            _uiState.update { it.copy(isSpeaking = false, isPreparingTts = false, statusMessage = "Stopped reading aloud") }
             return
         }
+        speakPageWithOptions(_uiState.value.currentPage)
+    }
+
+    fun speakPageWithOptions(pageIndex: Int) {
         viewModelScope.launch {
             val s = _uiState.value
-            val page = s.currentPage
-            val txt = if (s.isTranslateReaderMode) {
-                s.translatedPages[page].orEmpty()
+            _uiState.update { it.copy(isPreparingTts = true) }
+            val rawTxt = if (s.isTranslateReaderMode) {
+                s.translatedPages[pageIndex].orEmpty()
             } else {
-                s.extractedPagesText[page]?.takeIf { it.isNotBlank() }
-                    ?: withContext(Dispatchers.IO) { PdfEngine.extractTextWithAiFallback(workingFile, page) }
+                s.extractedPagesText[pageIndex]?.takeIf { it.isNotBlank() }
+                    ?: withContext(Dispatchers.IO) { PdfEngine.extractTextWithAiFallback(workingFile, pageIndex) }
             }
-            if (txt.isBlank()) {
-                showStatus("No readable text on Page ${page + 1}")
-            } else {
-                runCatching {
-                    val targetLocale = if (s.isTranslateReaderMode) Locale.forLanguageTag(s.translateTargetLang.bcp47) else Locale.getDefault()
-                    tts?.language = targetLocale
+            if (rawTxt.isBlank()) {
+                _uiState.update { it.copy(isPreparingTts = false, isSpeaking = false, statusMessage = "No readable text on Page ${pageIndex + 1}") }
+                return@launch
+            }
+            val targetLang = s.ttsSpokenLanguage
+            var speakText = rawTxt
+            if (targetLang != null && targetLang != AppTranslateLanguage.ENGLISH) {
+                val tr = withContext(Dispatchers.IO) {
+                    PdfEngine.translateTextOnDevice(rawTxt.take(3500), AppTranslateLanguage.ENGLISH.bcp47, targetLang.bcp47)
                 }
-                tts?.speak(txt, TextToSpeech.QUEUE_FLUSH, null, "doccraft_tts")
-                val label = if (s.isTranslateReaderMode) "${s.translateTargetLang.displayName} Page ${page + 1}" else "Page ${page + 1}"
-                _uiState.update { it.copy(isSpeaking = true, statusMessage = "Reading $label aloud...") }
+                tr.onSuccess { speakText = it }
+            }
+            runCatching {
+                val loc = if (targetLang != null) Locale.forLanguageTag(targetLang.bcp47)
+                          else if (s.isTranslateReaderMode) Locale.forLanguageTag(s.translateTargetLang.bcp47)
+                          else Locale.getDefault()
+                tts?.language = loc
+                tts?.setSpeechRate(_uiState.value.speechRate)
+                tts?.speak(speakText.take(3800), TextToSpeech.QUEUE_FLUSH, null, "doccraft_page_tts")
+                val langNote = targetLang?.let { " in ${it.displayName}" } ?: ""
+                _uiState.update { it.copy(isPreparingTts = false, isSpeaking = true, statusMessage = "Reading Page ${pageIndex + 1}$langNote (${it.speechRate}x)") }
+            }.onFailure {
+                _uiState.update { it.copy(isPreparingTts = false, isSpeaking = false, statusMessage = "Read Aloud unavailable") }
             }
         }
     }

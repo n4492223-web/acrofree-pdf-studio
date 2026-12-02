@@ -651,7 +651,13 @@ object PdfEngine {
                     val imgBytes = if (draft.cropLeft > 0.005f || draft.cropTop > 0.005f || draft.cropRight < 0.995f || draft.cropBottom < 0.995f) {
                         cropImageBytes(rawImgBytes, draft.cropLeft, draft.cropTop, draft.cropRight, draft.cropBottom)
                     } else rawImgBytes
-                    val bmp = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.size)
+                    val decodedBmp = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.size)
+                    val bmp = if (decodedBmp != null && draft.rotationDeg % 360 != 0) {
+                        val m = Matrix().apply { postRotate(draft.rotationDeg.toFloat()) }
+                        val rot = Bitmap.createBitmap(decodedBmp, 0, 0, decodedBmp.width, decodedBmp.height, m, true)
+                        if (rot !== decodedBmp) decodedBmp.recycle()
+                        rot
+                    } else decodedBmp
                     if (bmp != null) {
                         val margin = if (applyAi) 24f else 0f
                         val availW = 612f - margin * 2f
@@ -744,67 +750,101 @@ object PdfEngine {
                 cont.resume("")
             }
     }
+
+
     fun sendPdfToGeminiApp(context: Context, pdfFile: File): Boolean {
         return runCatching {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
-            val baseIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/pdf"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val direct = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                setPackage("com.google.android.apps.bard")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val geminiIntent = Intent(baseIntent).apply { setPackage("com.google.android.apps.bard") }
-            val targetIntent = if (geminiIntent.resolveActivity(context.packageManager) != null) geminiIntent else Intent.createChooser(baseIntent, "Send PDF to Google Gemini")
-            targetIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(targetIntent); true
-            }.getOrDefault(false)
+            if (direct.resolveActivity(context.packageManager) != null) {
+                context.startActivity(direct)
+                true
+            } else {
+                val chooser = Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "application/pdf"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    },
+                    "Send PDF to Google Gemini"
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                context.startActivity(chooser)
+                true
+            }
+        }.getOrDefault(false)
     }
-    
-    fun askGemini(apiKey: String, pdfContext: String, userPrompt: String): Result<String> {
-        val key = apiKey.replace(Regex("[\\s\"']"), "")
-      if (key.length < 10) return Result.failure(IllegalArgumentException("Please paste your Google Gemini API key first."))  
-        return runCatching {
-val excerpt = pdfContext.trim().take(12000)
-val combinedPrompt = if (excerpt.isNotEmpty()) {
-"PDF Document Excerpt:\\n$excerpt\\n\\nUser Question:\\n$userPrompt"
-} else {
-userPrompt
-}
-val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$key")
-val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
-requestMethod = "POST"
-setRequestProperty("Content-Type", "application/json")
-connectTimeout = 10000
-readTimeout = 20000
-doOutput = true
-}
-val body = org.json.JSONObject().apply {
-put("contents", org.json.JSONArray().put(
-org.json.JSONObject().put("parts", org.json.JSONArray().put(
-org.json.JSONObject().put("text", combinedPrompt)
-))
-))
-}
-conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-val code = conn.responseCode
-val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
-val respText = stream.bufferedReader().use { it.readText() }
-if (code !in 200..299) {
-val errMsg = runCatching {
-org.json.JSONObject(respText).getJSONObject("error").getString("message")
-}.getOrElse { respText.ifBlank { "HTTP $code" } }
-throw IllegalStateException("Gemini API error ($code): $errMsg")
-}
-val json = org.json.JSONObject(respText)
-json.getJSONArray("candidates")
-.getJSONObject(0)
-.getJSONObject("content")
-.getJSONArray("parts")
-.getJSONObject(0)
-.getString("text")
-.trim()
-}
-}
 
-fun testGeminiConnection(apiKey: String): Result<String> {
-return askGemini(apiKey, "", "Reply with exactly: Connected to Google Gemini 2.5 Flash!")
-}
+    fun askGemini(apiKey: String, pdfContext: String, userPrompt: String): Result<String> {
+        val key = apiKey.replace(Regex("[\s"']"), "")\n        if (key.length < 10) {\n            return Result.failure(IllegalArgumentException("Please paste your Google Gemini API key first."))\n        }\n        return runCatching {\n            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$key")
+            val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("Content-Type", "application/json")
+                connectTimeout = 10000
+                readTimeout = 25000
+                doOutput = true
+            }
+            val fullPrompt = if (pdfContext.isNotBlank()) {
+                "You are DocCraft's integrated Google Gemini assistant. Answer using the PDF excerpt below clearly and concisely.\n\nPDF EXCERPT:\n${pdfContext.take(12000)}\n\nUSER REQUEST:\n$userPrompt"
+            } else {
+                userPrompt
+            }
+            val body = org.json.JSONObject().apply {
+                put("contents", org.json.JSONArray().put(
+                    org.json.JSONObject().put("parts", org.json.JSONArray().put(
+                        org.json.JSONObject().put("text", fullPrompt)
+                    ))
+                ))
+            }
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val respText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val errMsg = runCatching {
+                    org.json.JSONObject(respText).optJSONObject("error")?.optString("message")
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "HTTP $code"
+                throw RuntimeException("Gemini API Error ($code): $errMsg")
+            }
+            val json = org.json.JSONObject(respText)
+            json.getJSONArray("candidates")
+                .getJSONObject(0)
+                .getJSONObject("content")
+                .getJSONArray("parts")
+                .getJSONObject(0)
+                .getString("text")
+                .trim()
+        }
+    }
+
+    fun offlineSmartAiAnswer(pdfContext: String, userPrompt: String): String {
+        val clean = pdfContext.trim()
+        if (clean.isEmpty()) return "No readable text found on this PDF yet. Try running OCR or opening a text PDF."
+        val q = userPrompt.lowercase()
+        val sentences = clean.split(Regex("(?<=[.!?])\s+")).map { it.trim() }.filter { it.length > 18 }
+        return when {
+            q.contains("email") || q.contains("reply") -> aiRedraftText(clean.take(1500), "email")
+            q.contains("action") || q.contains("bullet") || q.contains("risk") -> aiRedraftText(clean.take(1800), "bullets")
+            q.contains("summar") || q.contains("explain") -> {
+                val top = sentences.take(5).joinToString("\n• ", prefix = "• ")
+                "Offline Summary:\n$top"
+            }
+            else -> {
+                val keywords = q.split(Regex("\W+")).filter { it.length >= 4 }.toSet()
+                val matched = sentences.filter { s -> keywords.any { k -> s.lowercase().contains(k) } }.take(4)
+                if (matched.isNotEmpty()) "Relevant Excerpts (Offline AI):\n• " + matched.joinToString("\n• ")
+                else "Offline AI Overview:\n• " + sentences.take(4).joinToString("\n• ")
+            }
+        }
+    }
+
+    fun testGeminiConnection(apiKey: String): Result<String> {
+        return askGemini(apiKey, "", "Reply with exactly: Connected to Google Gemini 2.5 Flash!")
+    }
 
     fun geminiRedraftText(apiKey: String, rawText: String, tone: String): String {
         if (apiKey.isBlank() || tone == "raw") return aiRedraftText(rawText, tone)

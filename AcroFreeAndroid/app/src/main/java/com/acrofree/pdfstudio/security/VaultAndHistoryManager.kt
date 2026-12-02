@@ -50,6 +50,7 @@ class VaultAndHistoryManager(private val context: Context) {
                 put("isLiquidMode", h.isLiquidMode)
                 put("readingTheme", h.readingTheme.name)
                 put("timestamp", h.timestamp)
+                put("isStarred", h.isStarred)
             })
         }
         prefs.edit().putString(key, arr.toString()).apply()
@@ -72,7 +73,8 @@ class VaultAndHistoryManager(private val context: Context) {
                             zoom = o.optDouble("zoom", 1.0).toFloat(),
                             isLiquidMode = o.optBoolean("isLiquidMode", false),
                             readingTheme = runCatching { ReadingTheme.valueOf(o.optString("readingTheme", "NORMAL")) }.getOrDefault(ReadingTheme.NORMAL),
-                            timestamp = o.optLong("timestamp", 0L)
+                            timestamp = o.optLong("timestamp", 0L),
+                            isStarred = o.optBoolean("isStarred", false)
                         )
                     )
                 }
@@ -92,6 +94,8 @@ class VaultAndHistoryManager(private val context: Context) {
             put("stylusOnlyDraw", cfg.stylusOnlyDraw)
             put("volumeKeyPaging", cfg.volumeKeyPaging)
             put("isBasicMode", cfg.isBasicMode)
+            put("savedBrightness", cfg.savedBrightness.toDouble())
+            put("savedBlueLight", cfg.savedBlueLight.toDouble())
             put("isOnlineAiEnabled", cfg.isOnlineAiEnabled)
             put("geminiApiKey", cfg.geminiApiKey)
             put("pinnedReaderTools", JSONArray(cfg.pinnedReaderTools))
@@ -112,14 +116,16 @@ class VaultAndHistoryManager(private val context: Context) {
                 accentColorArgb = o.optInt("accentColorArgb", 0xFF1E3A8A.toInt()),
                 isDarkUi = o.optBoolean("isDarkUi", true),
                 oneHandedBottomBar = o.optBoolean("oneHandedBottomBar", false),
-                showVirtualOutlines = o.optBoolean("showVirtualOutlines", true),
+                showVirtualOutlines = o.optBoolean("showVirtualOutlines", false),
                 uiFontStyle = runCatching { UiFontStyle.valueOf(o.optString("uiFontStyle", "SANS")) }.getOrDefault(UiFontStyle.SANS),
                 wallpaper = runCatching { WorkspaceWallpaper.valueOf(o.optString("wallpaper", "NAVY_AURORA")) }.getOrDefault(WorkspaceWallpaper.NAVY_AURORA),
                 surfaceBgArgb = o.optInt("surfaceBgArgb", 0xFF1B1D22.toInt()),
                 stylusOnlyDraw = o.optBoolean("stylusOnlyDraw", false),
                 volumeKeyPaging = o.optBoolean("volumeKeyPaging", false),
-                pinnedReaderTools = readerList,
                 isBasicMode = o.optBoolean("isBasicMode", false),
+                savedBrightness = o.optDouble("savedBrightness", -1.0).toFloat(),
+                savedBlueLight = o.optDouble("savedBlueLight", 0.0).toFloat(),
+                pinnedReaderTools = readerList,
                 pinnedEditTools = editList,
                 isOnlineAiEnabled = o.optBoolean("isOnlineAiEnabled", false),
                 geminiApiKey = o.optString("geminiApiKey", "")
@@ -204,5 +210,51 @@ class VaultAndHistoryManager(private val context: Context) {
             val f = File(sigDir, "sig_slot_$i.png")
             if (f.exists() && f.length() > 0L) runCatching { f.readBytes() }.getOrNull() else null
         }
+    }
+
+    fun toggleStarHistory(isMeMode: Boolean, sourcePath: String): List<HistoryEntry> {
+        val list = getHistory(isMeMode).map { h ->
+            if (h.sourcePath == sourcePath) h.copy(isStarred = !h.isStarred) else h
+        }.sortedWith(compareByDescending<HistoryEntry> { it.isStarred }.thenByDescending { it.timestamp })
+        val key = if (isMeMode) "me_history" else "normal_history"
+        val arr = JSONArray()
+        list.forEach { h ->
+            arr.put(JSONObject().apply {
+                put("name", h.name)
+                put("sourcePath", h.sourcePath)
+                put("isVaultFile", h.isVaultFile)
+                put("lastPage", h.lastPage)
+                put("zoom", h.zoom.toDouble())
+                put("isLiquidMode", h.isLiquidMode)
+                put("readingTheme", h.readingTheme.name)
+                put("timestamp", h.timestamp)
+                put("isStarred", h.isStarred)
+            })
+        }
+        prefs.edit().putString(key, arr.toString()).apply()
+        return list
+    }
+
+    fun saveLastBossVaultSession(path: String, pageIndex: Int) {
+        prefs.edit()
+            .putString("boss_last_vault_path", path)
+            .putInt("boss_last_vault_page", pageIndex)
+            .apply()
+    }
+
+    fun loadLastBossVaultSession(): Pair<String, Int>? {
+        val p = prefs.getString("boss_last_vault_path", null)?.takeIf { it.isNotBlank() && File(it).exists() } ?: return null
+        val pg = prefs.getInt("boss_last_vault_page", 0)
+        return p to pg
+    }
+
+    fun copyFileToVault(sourceFile: File, displayName: String): File? {
+        return runCatching {
+            val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                .let { if (it.endsWith(".pdf", true)) it else "$it.pdf" }
+            val dest = File(vaultDir, safeName)
+            sourceFile.copyTo(dest, overwrite = true)
+            if (dest.exists() && dest.length() > 0L) dest else null
+        }.getOrNull()
     }
 }

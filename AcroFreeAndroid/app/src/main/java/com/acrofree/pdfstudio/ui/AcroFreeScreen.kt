@@ -9,21 +9,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.input.pointer.PointerType
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -81,7 +87,8 @@ fun AcroFreeScreen(
     onPickQrGalleryClick: () -> Unit,
     onTakeQrCameraClick: () -> Unit,
     onBackupVaultClick: () -> Unit,
-    onFlattenPdfClick: () -> Unit
+    onFlattenPdfClick: () -> Unit,
+    onSaveUnlockedCopyClick: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -110,6 +117,8 @@ fun AcroFreeScreen(
     var showJumpPageDialog by remember { mutableStateOf(false) }
     var showComfortDialog by remember { mutableStateOf(false) }
     var showFormFillerDialog by remember { mutableStateOf(false) }
+    var showUnsavedExitDialog by remember { mutableStateOf(false) }
+    var editingStickyNote by remember { mutableStateOf<PdfAnnotation?>(null) }
 
     // Keep Screen Awake while reading
     DisposableEffect(activity) {
@@ -174,16 +183,11 @@ fun AcroFreeScreen(
 
     fun requestEnterMeMode() {
         if (state.isInMeMode && state.isMeUnlocked) {
-            scope.launch { delay(120); showMeVaultDialog = true }
+            showMeVaultDialog = true
             return
         }
-        if (!state.hasVaultPinConfigured) {
-            pinError = null
-            pinDialogMode = "vault_setup"
-        } else {
-            pinError = null
-            pinDialogMode = "vault_unlock"
-        }
+        pinError = null
+        pinDialogMode = if (!state.hasVaultPinConfigured) "vault_setup" else "vault_unlock"
     }
 
     val accentColor = Color(state.meConfig.accentColorArgb)
@@ -197,7 +201,32 @@ fun AcroFreeScreen(
                     onJumpToPage = { idx -> viewModel.setCurrentPage(idx); scope.launch { drawerState.close() } },
                     onAddBookmark = { viewModel.addBookmark("Page ${state.currentPage + 1}") },
                     onDeleteAnnot = { viewModel.deleteAnnotation(it) },
-                    onOpenHistory = { h -> viewModel.openHistoryEntry(h); scope.launch { drawerState.close() } }, onCloseDrawer = { scope.launch { drawerState.close() } }, onBossMode = { requestEnterMeMode() }, onPhotoToPdf = { showPhotoToPdfDialog = true }, onTranslatePdf = { showTranslateDialog = true }, onEditLock = { if (state.isEditLockEnabled) viewModel.disableEditLock() else { pinError = null; pinDialogMode = "edit_setup" } }, onAiMode = { showOnlineAiDialog = true }, onOrganizePages = { showOrganizeDialog = true }, onMerge = onMergePdfsClick, onSplit = { showSplitDialog = true }, onCompress = { showCompressDialog = true }, onProtect = { showProtectDialog = true }, onFlatten = onFlattenPdfClick, onFillForm = { showFormFillerDialog = true }, onQrScanner = { showQrDialog = true }, onWatermark = { showWatermarkDialog = true }, onHeaderFooter = { showHeaderFooterDialog = true }, onExtractText = { viewModel.extractAllTextAsync { extractedText = it } }, onExportPng = onExportPngClick, onProperties = { showPropertiesDialog = true }, onReadingComfort = { showComfortDialog = true }, onSetBasicMode = { basic -> viewModel.updateMeConfig(state.meConfig.copy(isBasicMode = basic)) }
+                    onOpenHistory = { h -> viewModel.openHistoryEntry(h); scope.launch { drawerState.close() } },
+                    onToggleBasicMode = { basic -> viewModel.updateMeConfig(state.meConfig.copy(isBasicMode = basic)) },
+                    onOpenComfort = { scope.launch { drawerState.close() }; showComfortDialog = true },
+                    onOpenBossMode = { scope.launch { drawerState.close() }; requestEnterMeMode() },
+                    onPhotoToPdf = { scope.launch { drawerState.close() }; showPhotoToPdfDialog = true },
+                    onSecurityLock = {
+                        scope.launch { drawerState.close() }
+                        if (state.isEditLockEnabled) viewModel.disableEditLock() else { pinError = null; pinDialogMode = "edit_setup" }
+                    },
+                    onOnlineAi = { scope.launch { drawerState.close() }; showOnlineAiDialog = true },
+                    onOrganize = { scope.launch { drawerState.close() }; showOrganizeDialog = true },
+                    onMerge = { scope.launch { drawerState.close() }; onMergePdfsClick() },
+                    onSplit = { scope.launch { drawerState.close() }; showSplitDialog = true },
+                    onCompress = { scope.launch { drawerState.close() }; showCompressDialog = true },
+                    onProtect = { scope.launch { drawerState.close() }; showProtectDialog = true },
+                    onFlatten = { scope.launch { drawerState.close() }; onFlattenPdfClick() },
+                    onFillForm = { scope.launch { drawerState.close() }; showFormFillerDialog = true },
+                    onQrScanner = { scope.launch { drawerState.close() }; showQrDialog = true },
+                    onTranslate = { scope.launch { drawerState.close() }; showTranslateDialog = true },
+                    onWatermark = { scope.launch { drawerState.close() }; showWatermarkDialog = true },
+                    onHeaderFooter = { scope.launch { drawerState.close() }; showHeaderFooterDialog = true },
+                    onExtractText = { scope.launch { drawerState.close() }; viewModel.extractAllTextAsync { extractedText = it } },
+                    onExportPng = { scope.launch { drawerState.close() }; onExportPngClick() },
+                    onProperties = { scope.launch { drawerState.close() }; showPropertiesDialog = true },
+                    onSaveUnlockedCopy = { scope.launch { drawerState.close() }; onSaveUnlockedCopyClick() },
+                    onToggleStarHistory = { srcPath -> viewModel.toggleStarHistoryEntry(srcPath) }
                 )
             }
         }
@@ -250,12 +279,12 @@ fun AcroFreeScreen(
                             title = { Text(state.fileName, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(start = 6.dp)) },
                             actions = {
                                 IconButton(onClick = { showShareDialog = true }) { Icon(Icons.Default.Share, "Share", tint = Color.White) }
-                                IconButton(onClick = { viewModel.undo() }, enabled = state.canUndo) { Icon(Icons.Default.Undo, "Undo", tint = Color.White) }
-                                IconButton(onClick = { viewModel.redo() }, enabled = state.canRedo) { Icon(Icons.Default.Redo, "Redo", tint = Color.White) }
+                                IconButton(onClick = { viewModel.undo() }, enabled = state.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo", tint = Color.White) }
+                                IconButton(onClick = { viewModel.redo() }, enabled = state.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo", tint = Color.White) }
                                 Button(
                                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF991B1B)),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                    onClick = { viewModel.exitEditMode() }
+                                    onClick = { if (state.annotations.isNotEmpty()) showUnsavedExitDialog = true else viewModel.exitEditMode() }
                                 ) { Text("Done", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                             }
                         )
@@ -272,7 +301,11 @@ fun AcroFreeScreen(
                                 Column {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(if (state.isInMeMode) "BOSS Mode" else "DocCraft", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                        Surface(color = (if (state.isInMeMode) accentColor else Color(0xFF059669)).copy(alpha = 0.22f), shape = RoundedCornerShape(4.dp)) {
+                                        Surface(
+                                            color = (if (state.isInMeMode) accentColor else Color(0xFF059669)).copy(alpha = 0.22f),
+                                            shape = RoundedCornerShape(4.dp),
+                                            modifier = if (state.isInMeMode) Modifier.clickable { viewModel.lockMeModeNow() } else Modifier
+                                        ) {
                                             Text(
                                                 if (state.isInMeMode) "BOSS VAULT" else "SAFE READER",
                                                 color = if (state.isInMeMode) Color(0xFF93C5FD) else Color(0xFF34D399),
@@ -296,28 +329,28 @@ fun AcroFreeScreen(
                                     Icon(Icons.Default.Share, "Share", tint = Color(0xFF38BDF8))
                                 }
                                 if (!state.meConfig.isBasicMode) {
-                                IconButton(onClick = { viewModel.toggleLiquidMode() }) {
-                                    Icon(Icons.Default.WaterDrop, "Liquid Mode", tint = if (state.isLiquidMode) Color(0xFF22D3EE) else LocalContentColor.current)
-                                }
-                                IconButton(onClick = { viewModel.openSmartCaptureForRegion(state.currentPage, 0.08f, 0.12f, 0.84f, 0.5f) }) {
-                                    Icon(Icons.Default.Crop, "Smart Capture")
-                                }
-                                IconButton(onClick = { requestEnterMeMode() }) {
-                                    Icon(Icons.Default.Shield, "BOSS Mode Vault", tint = if (state.isInMeMode) accentColor else LocalContentColor.current)
-                                }
-                                Surface(
-                                    color = (if (state.isOnlineAiEnabled) Color(0xFF2563EB) else Color(0xFF3F3F46)).copy(alpha = 0.9f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.clickable { showOnlineAiDialog = true }.padding(end = 4.dp)
-                                ) {
-                                    Text(
-                                        if (state.isOnlineAiEnabled) "AI: ON" else "AI: OFF",
-                                        color = Color.White,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
-                                    )
-                                }
+                                    IconButton(onClick = { viewModel.toggleLiquidMode() }) {
+                                        Icon(Icons.Default.WaterDrop, "Liquid Mode", tint = if (state.isLiquidMode) Color(0xFF22D3EE) else Color(0xFF94A3B8))
+                                    }
+                                    IconButton(onClick = { viewModel.openSmartCaptureForRegion(state.currentPage, 0.08f, 0.12f, 0.84f, 0.5f) }) {
+                                        Icon(Icons.Default.Crop, "Smart Capture", tint = Color(0xFFF472B6))
+                                    }
+                                    IconButton(onClick = { requestEnterMeMode() }) {
+                                        Icon(Icons.Default.Shield, "BOSS Mode Vault", tint = if (state.isInMeMode) Color(0xFF818CF8) else Color(0xFFA5B4FC))
+                                    }
+                                    Surface(
+                                        color = (if (state.isOnlineAiEnabled) Color(0xFF2563EB) else Color(0xFF3F3F46)).copy(alpha = 0.9f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.clickable { showOnlineAiDialog = true }.padding(end = 4.dp)
+                                    ) {
+                                        Text(
+                                            if (state.isOnlineAiEnabled) "AI: ON" else "AI: OFF",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                                        )
+                                    }
                                 }
                                 Button(
                                     colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
@@ -400,6 +433,19 @@ fun AcroFreeScreen(
                                         }
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Surface(
+                                            color = Color(0xFF3F3F46),
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier.clickable { viewModel.cycleEditSizeLevel() }
+                                        ) {
+                                            Text(
+                                                when (state.editSizeLevel) { 0 -> "S"; 1 -> "M"; else -> "L" },
+                                                color = Color.White,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                            )
+                                        }
                                         IconButton(onClick = { viewModel.rotateCurrentPage() }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.RotateRight, "Rotate", tint = Color.White, modifier = Modifier.size(17.dp)) }
                                         Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp), onClick = { requestSavePdf() }) {
                                             Text("Save PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -416,36 +462,83 @@ fun AcroFreeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                IconButton(onClick = onOpenPdfClick, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.FolderOpen, "Open", modifier = Modifier.size(18.dp), tint = Color(0xFF38BDF8)) }
-                                IconButton(onClick = { showSearchBar = !showSearchBar }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Search, "Search", modifier = Modifier.size(18.dp), tint = Color(0xFFFBBF24)) }
-                                IconButton(onClick = { viewModel.cycleReadingTheme() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Visibility, "Theme", modifier = Modifier.size(18.dp), tint = Color(0xFFA78BFA)) }
-                                IconButton(onClick = { showJumpPageDialog = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.MenuBook, "Jump to Page", modifier = Modifier.size(18.dp), tint = Color(0xFF34D399)) }
+                                IconButton(onClick = onOpenPdfClick, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.FolderOpen, "Open", tint = Color(0xFF38BDF8), modifier = Modifier.size(19.dp)) }
+                                IconButton(onClick = { showSearchBar = !showSearchBar }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Search, "Search", tint = Color(0xFFFBBF24), modifier = Modifier.size(19.dp)) }
+                                IconButton(onClick = { viewModel.cycleReadingTheme() }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Visibility, "Theme", tint = Color(0xFFA78BFA), modifier = Modifier.size(19.dp)) }
+                                IconButton(onClick = { showJumpPageDialog = true }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.MenuBook, "Jump to Page", tint = Color(0xFF34D399), modifier = Modifier.size(19.dp)) }
                                 if (!state.meConfig.isBasicMode) {
-                                IconButton(onClick = { showTranslateDialog = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Translate, "Translate PDF", tint = if (state.isTranslateReaderMode) Color(0xFF34D399) else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
-                                IconButton(onClick = { viewModel.toggleReadAloud() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.VolumeUp, "Speak", tint = if (state.isSpeaking) AcroRed else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
-                                IconButton(onClick = { viewModel.toggleImmersiveMode() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Fullscreen, "Immersive Mode", modifier = Modifier.size(18.dp)) }
-                                IconButton(onClick = { viewModel.cycleViewMode() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.AutoStories, "View Mode (Scroll / 2-Page / Single)", tint = if (state.viewMode == ViewMode.TWO_PAGE_SPREAD) AcroRed else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
-                                IconButton(onClick = { showComfortDialog = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Brightness6, "Brightness & Comfort", tint = if (state.blueLightFilter > 0.01f) Color(0xFFF59E0B) else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
-                                IconButton(onClick = { viewModel.toggleHideAnnotations() }, modifier = Modifier.size(32.dp)) { Icon(if (state.hideAnnotations) Icons.Default.LayersClear else Icons.Default.Layers, "Hide/Show Annotations", tint = if (state.hideAnnotations) AcroRed else LocalContentColor.current, modifier = Modifier.size(18.dp)) }
-                                if (state.formFields.isNotEmpty()) {
-                                    FilterChip(selected = true, onClick = { showFormFillerDialog = true }, label = { Text("Fill Form (${state.formFields.size})", fontSize = 10.sp) })
+                                    IconButton(onClick = { showTranslateDialog = true }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Translate, "Translate PDF", tint = if (state.isTranslateReaderMode) Color(0xFF10B981) else Color(0xFF6EE7B7), modifier = Modifier.size(19.dp)) }
+                                    IconButton(onClick = { viewModel.toggleReadAloud() }, modifier = Modifier.size(34.dp)) { Icon(Icons.AutoMirrored.Filled.VolumeUp, "Speak", tint = if (state.isSpeaking) AcroRed else Color(0xFFFB7185), modifier = Modifier.size(19.dp)) }
+                                    IconButton(onClick = { viewModel.toggleImmersiveMode() }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Fullscreen, "Immersive Mode", tint = Color(0xFF94A3B8), modifier = Modifier.size(19.dp)) }
+                                    IconButton(onClick = { viewModel.cycleViewMode() }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.AutoStories, "View Mode", tint = if (state.viewMode == ViewMode.TWO_PAGE_SPREAD) AcroRed else Color(0xFF60A5FA), modifier = Modifier.size(19.dp)) }
+                                    IconButton(onClick = { showComfortDialog = true }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Brightness6, "Brightness & Comfort", tint = if (state.blueLightFilter > 0.01f) Color(0xFFF59E0B) else Color(0xFFFCD34D), modifier = Modifier.size(19.dp)) }
+                                    IconButton(onClick = { viewModel.toggleHideAnnotations() }, modifier = Modifier.size(34.dp)) { Icon(if (state.hideAnnotations) Icons.Default.LayersClear else Icons.Default.Layers, "Hide/Show Annotations", tint = if (state.hideAnnotations) AcroRed else Color(0xFFCBD5E1), modifier = Modifier.size(19.dp)) }
+                                    if (state.formFields.isNotEmpty()) {
+                                        FilterChip(selected = true, onClick = { showFormFillerDialog = true }, label = { Text("Fill Form (${state.formFields.size})", fontSize = 10.sp) })
+                                    }
+                                    IconButton(onClick = { viewModel.zoomOut() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.ZoomOut, "Zoom Out", modifier = Modifier.size(16.dp)) }
+                                    Text("${(state.zoom * 100).toInt()}%", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { viewModel.resetZoom() }.padding(horizontal = 2.dp))
+                                    IconButton(onClick = { viewModel.zoomIn() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.ZoomIn, "Zoom In", modifier = Modifier.size(16.dp)) }
+                                    IconButton(onClick = { viewModel.toggleAutoScroll() }, modifier = Modifier.size(30.dp)) {
+                                        Icon(if (state.isAutoScrolling) Icons.Default.PauseCircle else Icons.Default.PlayCircle, "Auto Scroll", tint = if (state.isAutoScrolling) AcroRed else Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
+                                    }
+                                    if (state.isAutoScrolling) {
+                                        Text("${state.autoScrollSpeed}x", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AcroRed, modifier = Modifier.clickable { viewModel.cycleAutoScrollSpeed() }.padding(horizontal = 2.dp))
+                                    }
+                                    FilterChip(
+                                        selected = state.meConfig.showVirtualOutlines,
+                                        onClick = { viewModel.toggleSmartCaptureSuggestions() },
+                                        label = { Text(if (state.meConfig.showVirtualOutlines) "Hints: ON" else "Hints: OFF", fontSize = 10.sp) }
+                                    )
                                 }
-                                IconButton(onClick = { viewModel.zoomOut() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.ZoomOut, "Zoom Out", modifier = Modifier.size(16.dp)) }
-                                Text("${(state.zoom * 100).toInt()}%", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { viewModel.resetZoom() }.padding(horizontal = 2.dp))
-                                IconButton(onClick = { viewModel.zoomIn() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.ZoomIn, "Zoom In", modifier = Modifier.size(16.dp)) }
-                                IconButton(onClick = { viewModel.toggleAutoScroll() }, modifier = Modifier.size(30.dp)) {
-                                    Icon(if (state.isAutoScrolling) Icons.Default.PauseCircle else Icons.Default.PlayCircle, "Auto Scroll", tint = if (state.isAutoScrolling) AcroRed else LocalContentColor.current, modifier = Modifier.size(18.dp))
+                                Surface(
+                                    color = if (state.meConfig.isBasicMode) Color(0xFF059669).copy(alpha = 0.22f) else accentColor.copy(alpha = 0.22f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.clickable { viewModel.updateMeConfig(state.meConfig.copy(isBasicMode = !state.meConfig.isBasicMode)) }
+                                ) {
+                                    Text(
+                                        if (state.meConfig.isBasicMode) "Basic" else "Pro",
+                                        color = if (state.meConfig.isBasicMode) Color(0xFF34D399) else Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    )
                                 }
-                                if (state.isAutoScrolling) {
-                                    Text("${state.autoScrollSpeed}x", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AcroRed, modifier = Modifier.clickable { viewModel.cycleAutoScrollSpeed() }.padding(horizontal = 2.dp))
+                            }
+                        }
+                    }
+
+                    if (state.isSpeaking || state.isPreparingTts) {
+                        val spokenLabel = state.ttsSpokenLanguage?.displayName?.take(6) ?: "Orig"
+                        Row(
+                            modifier = Modifier.fillMaxWidth().background(Color(0xFF1E1B4B)).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(if (state.isPreparingTts) "Translating audio..." else "Speaking p.${state.currentPage + 1}", color = Color(0xFFA5B4FC), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Surface(color = Color(0xFF312E81), shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable { viewModel.cycleSpeechRate() }) {
+                                Text("${state.speechRate}x", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            }
+                            Surface(
+                                color = if (state.ttsSpokenLanguage != null) Color(0xFF059669) else Color(0xFF312E81),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.clickable {
+                                    val langs = listOf(null) + AppTranslateLanguage.entries
+                                    val idx = langs.indexOf(state.ttsSpokenLanguage)
+                                    viewModel.setTtsSpokenLanguage(langs[(idx + 1) % langs.size])
                                 }
-                                FilterChip(
-                                    selected = state.meConfig.showVirtualOutlines,
-                                    onClick = { viewModel.toggleSmartCaptureSuggestions() },
-                                    label = { Text(if (state.meConfig.showVirtualOutlines) "Hints: ON" else "Hints: OFF", fontSize = 10.sp) }
-                                )
-                                }
-                                Surface(shape = RoundedCornerShape(12.dp), color = if (state.meConfig.isBasicMode) Color(0xFF334155) else accentColor.copy(alpha = 0.2f), modifier = Modifier.clickable { viewModel.updateMeConfig(state.meConfig.copy(isBasicMode = !state.meConfig.isBasicMode)) }) { Text(if (state.meConfig.isBasicMode) "Basic" else "Pro", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (state.meConfig.isBasicMode) Color.White else accentColor, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                            ) {
+                                Text("Audio: $spokenLabel", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            }
+                            Surface(
+                                color = if (state.ttsAutoAdvance) Color(0xFF2563EB) else Color(0xFF3F3F46),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.clickable { viewModel.toggleTtsAutoAdvance() }
+                            ) {
+                                Text(if (state.ttsAutoAdvance) "Auto-Next: ON" else "Auto-Next: OFF", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            }
+                            Surface(color = AcroRed, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable { viewModel.toggleReadAloud() }) {
+                                Text("Stop", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
                             }
                         }
                     }
@@ -453,27 +546,66 @@ fun AcroFreeScreen(
                     if (showSearchBar) {
                         Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                OutlinedTextField(value = searchInput, onValueChange = { searchInput = it }, placeholder = { Text("Find in PDF...", fontSize = 13.sp) }, singleLine = true, modifier = Modifier.weight(1f))
-                                Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { viewModel.search(searchInput) }) { Text("Find", fontSize = 12.sp) }
-                                if (state.searchMatches.isNotEmpty()) {
-                                    IconButton(onClick = { viewModel.stepSearch(-1) }) { Icon(Icons.Default.KeyboardArrowUp, "Prev") }
-                                    IconButton(onClick = { viewModel.stepSearch(1) }) { Icon(Icons.Default.KeyboardArrowDown, "Next") }
+                                OutlinedTextField(
+                                    value = searchInput,
+                                    onValueChange = { searchInput = it },
+                                    placeholder = { Text("Find in PDF...", fontSize = 13.sp) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { viewModel.search(searchInput) }),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), onClick = { viewModel.search(searchInput) }) { Text("Find", fontSize = 12.sp) }
+                                IconButton(onClick = { showSearchBar = false; searchInput = ""; viewModel.clearSearch() }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Close, "Close Search", modifier = Modifier.size(18.dp))
                                 }
                             }
                             if (state.searchMatches.isNotEmpty()) {
+                                val curIdx = state.currentSearchIndex.coerceIn(0, state.searchMatches.lastIndex)
+                                val curMatchPage = state.searchMatches[curIdx].pageIndex + 1
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().background(Color(0xFF18181B)).padding(horizontal = 12.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        "Match ${curIdx + 1} / ${state.searchMatches.size} · Page $curMatchPage",
+                                        color = Color(0xFFFBBF24),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.stepSearch(-1) },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(30.dp)
+                                        ) {
+                                            Icon(Icons.Default.KeyboardArrowUp, "Prev Match", modifier = Modifier.size(16.dp))
+                                            Text("Prev", fontSize = 11.sp)
+                                        }
+                                        Button(
+                                            colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                                            onClick = { viewModel.stepSearch(1) },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(30.dp)
+                                        ) {
+                                            Text("Next", fontSize = 11.sp)
+                                            Icon(Icons.Default.KeyboardArrowDown, "Next Match", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
                                 Column(
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = 125.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 115.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 3.dp),
                                     verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Text("${state.searchMatches.size} matches — tap any result to jump:", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
-                                    state.searchMatches.take(15).forEachIndexed { idx, m ->
-                                        val isCur = idx == state.currentSearchIndex
+                                    state.searchMatches.take(20).forEachIndexed { idx, m ->
+                                        val isCur = idx == curIdx
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (isCur) AcroRed.copy(alpha = 0.18f) else Color.Gray.copy(alpha = 0.1f)).clickable { viewModel.setCurrentPage(m.pageIndex) }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (isCur) AcroRed.copy(alpha = 0.22f) else Color.Gray.copy(alpha = 0.1f)).clickable { viewModel.jumpToSearchMatch(idx) }.padding(horizontal = 8.dp, vertical = 4.dp),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Text("p.${m.pageIndex + 1}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AcroRed)
@@ -662,15 +794,23 @@ fun AcroFreeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Liquid Mode · Page ${state.currentPage + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0284C7))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { viewModel.adjustLiquidFontSize(-2) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) { Text("A-", fontSize = 12.sp) }
-                                OutlinedButton(onClick = { viewModel.adjustLiquidFontSize(2) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) { Text("A+", fontSize = 12.sp) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { if (state.currentPage > 0) viewModel.setCurrentPage(state.currentPage - 1) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.ChevronLeft, "Prev", modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { if (state.currentPage + 1 < state.pageCount) viewModel.setCurrentPage(state.currentPage + 1) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.ChevronRight, "Next", modifier = Modifier.size(18.dp)) }
+                                OutlinedButton(onClick = { viewModel.cycleLiquidFontStyle() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text(state.liquidFontStyle.name.take(4), fontSize = 10.sp) }
+                                OutlinedButton(onClick = { viewModel.adjustLiquidFontSize(-2) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text("A-", fontSize = 11.sp) }
+                                OutlinedButton(onClick = { viewModel.adjustLiquidFontSize(2) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text("A+", fontSize = 11.sp) }
                             }
                         }
                         SelectionContainer {
                             Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 val text = state.extractedPagesText[state.currentPage].orEmpty().ifBlank { "No reflowable text detected on this page." }
-                                Text(text, color = txtColor, fontSize = state.liquidFontSize.sp, lineHeight = (state.liquidFontSize * 1.45f).sp)
+                                val liquidFamily = when (state.liquidFontStyle) {
+                                    UiFontStyle.SERIF -> androidx.compose.ui.text.font.FontFamily.Serif
+                                    UiFontStyle.MONO -> androidx.compose.ui.text.font.FontFamily.Monospace
+                                    UiFontStyle.SANS -> androidx.compose.ui.text.font.FontFamily.SansSerif
+                                }
+                                Text(text, color = txtColor, fontFamily = liquidFamily, fontSize = state.liquidFontSize.sp, lineHeight = (state.liquidFontSize * 1.45f).sp)
                             }
                         }
                     }
@@ -709,7 +849,7 @@ fun AcroFreeScreen(
                             .then(
                                 if (state.activeTool == AnnotationTool.SELECT) {
                                     Modifier.pointerInput(state.zoom) {
-                                         detectTransformGestures { _, _, zoomChange, _ ->
+                                        detectTransformGestures { _, _, zoomChange, _ ->
                                             if (kotlin.math.abs(zoomChange - 1f) > 0.01f) {
                                                 val raw = state.zoom * zoomChange
                                                 val snapped = if (raw in 0.94f..1.06f && state.zoom !in 0.98f..1.02f) {
@@ -719,6 +859,21 @@ fun AcroFreeScreen(
                                                 viewModel.setZoom(snapped)
                                             }
                                         }
+                                    }
+                                } else Modifier
+                            )
+                            .then(
+                                if (state.viewMode == ViewMode.SINGLE_PAGE && state.zoom <= 1.02f && !state.isEditMode) {
+                                    Modifier.pointerInput(state.currentPage, state.pageCount) {
+                                        var totalDrag = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { totalDrag = 0f },
+                                            onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                                            onDragEnd = {
+                                                if (totalDrag < -70f && state.currentPage + 1 < state.pageCount) viewModel.setCurrentPage(state.currentPage + 1)
+                                                else if (totalDrag > 70f && state.currentPage > 0) viewModel.setCurrentPage(state.currentPage - 1)
+                                            }
+                                        )
                                     }
                                 } else Modifier
                             )
@@ -750,7 +905,9 @@ fun AcroFreeScreen(
                                                 onDoubleTapZoom = { viewModel.setZoom(if (state.zoom > 1.3f) 1.0f else 2.0f) },
                                                 onWordTapped = { wIdx -> viewModel.toggleWordSelection(pageIdx, wIdx) },
                                                 onSuggestedCaptureTap = { outline -> viewModel.openSmartCaptureForRegion(pageIdx, outline.x, outline.y, outline.width, outline.height) },
-                                                onToggleImmersive = { viewModel.toggleImmersiveMode() }
+                                                onToggleImmersive = { viewModel.toggleImmersiveMode() },
+                                                onStickyNoteTap = { note -> editingStickyNote = note },
+                                                onSelectAnnotation = { id -> viewModel.selectAnnotation(id) }
                                             )
                                         }
                                     }
@@ -771,22 +928,150 @@ fun AcroFreeScreen(
                                         onDoubleTapZoom = { viewModel.setZoom(if (state.zoom > 1.3f) 1.0f else 2.0f) },
                                         onWordTapped = { wIdx -> viewModel.toggleWordSelection(pageIdx, wIdx) },
                                         onSuggestedCaptureTap = { outline -> viewModel.openSmartCaptureForRegion(pageIdx, outline.x, outline.y, outline.width, outline.height) },
-                                        onToggleImmersive = { viewModel.toggleImmersiveMode() }
+                                        onToggleImmersive = { viewModel.toggleImmersiveMode() },
+                                        onStickyNoteTap = { note -> editingStickyNote = note },
+                                        onSelectAnnotation = { id -> viewModel.selectAnnotation(id) }
                                     )
                                 }
                             }
                         }
                     }
-                
+
+                    // Adobe Reader-Style Draggable Right-Edge Fast Vertical Scrubber
+                    if (state.pageCount > 1 && state.viewMode != ViewMode.SINGLE_PAGE) {
+                        var trackHeightPx by remember { mutableStateOf(1f) }
+                        var isScrubbing by remember { mutableStateOf(false) }
+                        var scrubFraction by remember { mutableStateOf(0f) }
+                        var scrubberActive by remember { mutableStateOf(true) }
+                        LaunchedEffect(state.currentPage, isScrubbing) {
+                            scrubberActive = true
+                            if (!isScrubbing) {
+                                delay(2200L)
+                                scrubberActive = false
+                            }
+                        }
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val maxPageIdx = (state.pageCount - 1).coerceAtLeast(1)
+                        val displayFraction = if (isScrubbing) scrubFraction else (state.currentPage.toFloat() / maxPageIdx.toFloat()).coerceIn(0f, 1f)
+                        val thumbHeightDp = 48.dp
+                        val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
+                        val usablePx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
+                        val thumbOffsetDp = with(density) { (displayFraction * usablePx).toDp() }
+                        val displayPageNum = ((displayFraction * maxPageIdx).toInt().coerceIn(0, maxPageIdx)) + 1
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .width(34.dp)
+                                .padding(vertical = 12.dp)
+                                .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
+                                .pointerInput(state.pageCount, state.viewMode) {
+                                    detectTapGestures { offset ->
+                                        val frac = ((offset.y - thumbHeightPx / 2f) / usablePx).coerceIn(0f, 1f)
+                                        val targetPage = (frac * maxPageIdx).toInt().coerceIn(0, maxPageIdx)
+                                        viewModel.setCurrentPage(targetPage)
+                                    }
+                                }
+                                .pointerInput(state.pageCount, state.viewMode) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = { offset ->
+                                            isScrubbing = true
+                                            val frac = ((offset.y - thumbHeightPx / 2f) / usablePx).coerceIn(0f, 1f)
+                                            scrubFraction = frac
+                                            val targetPage = (frac * maxPageIdx).toInt().coerceIn(0, maxPageIdx)
+                                            val itemIdx = if (state.viewMode == ViewMode.TWO_PAGE_SPREAD) targetPage / 2 else targetPage
+                                            scope.launch { runCatching { vListState.scrollToItem(itemIdx) } }
+                                            viewModel.onVisiblePageChanged(targetPage)
+                                        },
+                                        onVerticalDrag = { change, _ ->
+                                            change.consume()
+                                            val frac = ((change.position.y - thumbHeightPx / 2f) / usablePx).coerceIn(0f, 1f)
+                                            scrubFraction = frac
+                                            val targetPage = (frac * maxPageIdx).toInt().coerceIn(0, maxPageIdx)
+                                            val itemIdx = if (state.viewMode == ViewMode.TWO_PAGE_SPREAD) targetPage / 2 else targetPage
+                                            scope.launch { runCatching { vListState.scrollToItem(itemIdx) } }
+                                            viewModel.onVisiblePageChanged(targetPage)
+                                        },
+                                        onDragEnd = { isScrubbing = false },
+                                        onDragCancel = { isScrubbing = false }
+                                    )
+                                }
+                        ) {
+                            // Subtle vertical rail track
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 5.dp)
+                                    .width(4.dp)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color.Gray.copy(alpha = if (isScrubbing) 0.45f else 0.22f))
+                            )
+                            // Draggable Adobe-style Crimson handle pill
+                            Surface(
+                                color = if (isScrubbing) AcroRed else AcroRed.copy(alpha = if (scrubberActive) 0.82f else 0.22f),
+                                shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp, topEnd = 4.dp, bottomEnd = 4.dp),
+                                shadowElevation = if (isScrubbing) 6.dp else 2.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(y = thumbOffsetDp)
+                                    .width(if (isScrubbing) 24.dp else 18.dp)
+                                    .height(thumbHeightDp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Text("⋮", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        // Floating Page Bubble to the left of the thumb while fast-scrubbing
+                        if (isScrubbing) {
+                            Surface(
+                                color = Color(0xFF09090B).copy(alpha = 0.94f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, AcroRed),
+                                shadowElevation = 8.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(end = 42.dp, top = 12.dp)
+                                    .offset(y = thumbOffsetDp)
+                            ) {
+                                Text(
+                                    "Page $displayPageNum / ${state.pageCount}",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // Warm Blue-Light Reading Comfort Overlay
                 if (state.blueLightFilter > 0.01f) {
                     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFFF9800).copy(alpha = state.blueLightFilter)))
                 }
-                if (state.pageCount > 1) { var isScrubbing by remember { mutableStateOf(false) }; var scrubberHeightPx by remember { mutableStateOf(1f) }; Box(modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(0.75f).width(28.dp).onSizeChanged { scrubberHeightPx = it.height.toFloat().coerceAtLeast(1f) }.pointerInput(state.pageCount) { detectVerticalDragGestures(onDragStart = { isScrubbing = true }, onDragEnd = { isScrubbing = false }, onDragCancel = { isScrubbing = false }, onVerticalDrag = { change, _ -> change.consume(); val fraction = (change.position.y / scrubberHeightPx).coerceIn(0f, 1f); val targetPage = (fraction * (state.pageCount - 1)).toInt().coerceIn(0, state.pageCount - 1); scope.launch { vListState.scrollToItem(targetPage) } }) }) { val progress = state.currentPage.toFloat() / (state.pageCount - 1).toFloat(); Box(modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = (progress * 200).dp).width(if (isScrubbing) 8.dp else 4.dp).height(36.dp).clip(RoundedCornerShape(4.dp)).background(if (isScrubbing) Color(0xFF3B82F6) else Color.White.copy(alpha = 0.45f))); if (isScrubbing) { Surface(color = Color(0xEE18181B), shape = RoundedCornerShape(8.dp), modifier = Modifier.align(Alignment.CenterEnd).padding(end = 34.dp)) { Text("Page ${state.currentPage + 1} / ${state.pageCount}", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) } } } }
+
+                // Floating Selected Annotation Action Bar in Edit Mode
+                if (state.isEditMode && state.selectedAnnotationId != null) {
+                    Surface(
+                        color = Color(0xFF18181B),
+                        shape = RoundedCornerShape(12.dp),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Annotation Selected", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp), onClick = { viewModel.deleteAnnotation(state.selectedAnnotationId!!) }) {
+                                Text("Delete", fontSize = 11.sp)
+                            }
+                            TextButton(onClick = { viewModel.selectAnnotation(null) }) { Text("Done", fontSize = 11.sp) }
+                        }
+                    }
                 }
-                if (state.searchMatches.isNotEmpty()) { Surface(color = Color(0xFF18181B), shape = RoundedCornerShape(12.dp), shadowElevation = 8.dp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) { Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { val total = state.searchMatches.size; val current = (state.currentSearchIndex + 1).coerceIn(1, total); Text("Match $current / $total", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium); TextButton(onClick = { val idx = if (state.currentSearchIndex > 0) state.currentSearchIndex - 1 else total - 1; viewModel.jumpToSearchMatch(idx) }) { Text("Prev", color = Color(0xFF60A5FA), fontSize = 12.sp) }; TextButton(onClick = { val idx = (state.currentSearchIndex + 1) % total; viewModel.jumpToSearchMatch(idx) }) { Text("Next", color = Color(0xFF60A5FA), fontSize = 12.sp) }; IconButton(onClick = { viewModel.clearSearch() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Close, contentDescription = "Close search", tint = Color.White) } } } }
-                
+
                 // Floating Word Selection Copy / Speak Action Bar in Reader Mode
                 if (state.selectedWordIndices != null && !state.isEditMode) {
                     Surface(
@@ -926,6 +1211,9 @@ fun AcroFreeScreen(
             onApplyColorFilter = { id, flt -> viewModel.setPhotoFilter(id, flt) },
             onSetChangeKeep = { pageNum, keep -> viewModel.setAiChangeKeep(pageNum, keep) },
             onSetAllKeep = { keep -> viewModel.setAllAiChangesKeep(keep) },
+            onRotateDraft = { id -> viewModel.rotatePhotoDraft(id) },
+            onMoveDraft = { id, d -> viewModel.movePhotoDraft(id, d) },
+            onDeleteDraft = { id -> viewModel.deletePhotoDraft(id) },
             onCompile = { choice -> showPhotoToPdfDialog = false; viewModel.compilePhotoDraftsToPdf(choice) }
         )
     }
@@ -938,6 +1226,8 @@ fun AcroFreeScreen(
             onOpenVaultFile = { path -> showMeVaultDialog = false; viewModel.openVaultFile(path) },
             onDeleteVaultFile = { path -> viewModel.deleteFromVault(path) },
             onImportToVault = { showMeVaultDialog = false; onImportToVaultClick() },
+            onMoveCurrentPdfToVault = { viewModel.saveCurrentPdfToVault() },
+            onChangeVaultPin = { showMeVaultDialog = false; pinError = null; pinDialogMode = "vault_setup" },
             onOpenAnyPdfInMeMode = { showMeVaultDialog = false; onOpenAnyPdfInMeModeClick() },
             onBackupVault = { showMeVaultDialog = false; onBackupVaultClick() },
             onOpenHistory = { h -> showMeVaultDialog = false; viewModel.openHistoryEntry(h) },
@@ -949,7 +1239,7 @@ fun AcroFreeScreen(
         SignaturePadDialog(
             savedSignatures = state.savedSignatures,
             onDismiss = { showSignDialog = false },
-            onApplySignature = { bytes -> showSignDialog = false; viewModel.setPendingSignature(bytes) },
+            onApplySignature = { bytes, w -> showSignDialog = false; viewModel.setPendingSignatureWithWidth(bytes, w) },
             onSaveSignatureToTray = { bytes -> viewModel.saveSignatureToTray(bytes) },
             onDeleteSignatureFromTray = { idx -> viewModel.deleteSignatureFromTray(idx) },
             onUploadPhotoSignature = { ink -> showSignDialog = false; onPickSignaturePhoto(ink) }
@@ -988,17 +1278,15 @@ fun AcroFreeScreen(
     }
 
     if (showOnlineAiDialog) {
-       OnlineAiDialog(
-enabled = state.isOnlineAiEnabled,
-apiKey = state.geminiApiKey,
-onDismiss = { showOnlineAiDialog = false },
-onSendPdfToGeminiApp = { showOnlineAiDialog = false; viewModel.openCurrentPdfInGeminiApp(context) },
-onOpenGeminiWebWithText = { showOnlineAiDialog = false; viewModel.openGeminiWebWithPdfText(context) },
-onOpenAiStudio = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/apikey"))) } },
-onTestAndSaveKey = { key, cb -> viewModel.testGeminiApiKey(key, cb) },
-onAskGemini = { q, cb -> viewModel.askGeminiAboutPdf(q, cb) },
-onToggleOnline = { on -> viewModel.updateOnlineAiSettings(on, state.geminiApiKey) }
-)
+        OnlineAiDialog(
+            enabled = state.isOnlineAiEnabled,
+            apiKey = state.geminiApiKey,
+            onDismiss = { showOnlineAiDialog = false },
+            onTestAndSaveKey = { key, cb -> viewModel.testGeminiApiKey(key, cb) },
+            onAskGemini = { q, cb -> viewModel.askGeminiAboutPdf(q, cb) },
+            onShareReply = { reply -> com.acrofree.pdfstudio.engine.PdfEngine.shareText(context, reply, "Share AI Answer") },
+            onToggleOnline = { on -> viewModel.updateOnlineAiSettings(on, state.geminiApiKey) }
+        )
     }
 
     if (showTranslateDialog) {
@@ -1034,7 +1322,7 @@ onToggleOnline = { on -> viewModel.updateOnlineAiSettings(on, state.geminiApiKey
     }
 
     if (showCompressDialog) {
-        CompressPdfDialog(onDismiss = { showCompressDialog = false }, onCompress = { lvl -> showCompressDialog = false; onCompressPdfReady(lvl) })
+        CompressPdfDialog(fileSizeBytes = state.fileSizeBytes, onDismiss = { showCompressDialog = false }, onCompress = { lvl -> showCompressDialog = false; onCompressPdfReady(lvl) })
     }
     if (showProtectDialog) {
         ProtectPdfDialog(onDismiss = { showProtectDialog = false }, onProtect = { pw -> showProtectDialog = false; onProtectPdfReady(pw) })
@@ -1060,6 +1348,7 @@ onToggleOnline = { on -> viewModel.updateOnlineAiSettings(on, state.geminiApiKey
             onBrightnessChange = { viewModel.setReaderBrightness(it) },
             onBlueLightChange = { viewModel.setBlueLightFilter(it) },
             onToggleVolumePaging = { enabled -> viewModel.updateMeConfig(state.meConfig.copy(volumeKeyPaging = enabled)) },
+            onApplyNightPreset = { viewModel.applyNightComfortPreset() },
             onDismiss = { showComfortDialog = false }
         )
     }
@@ -1068,7 +1357,7 @@ onToggleOnline = { on -> viewModel.updateOnlineAiSettings(on, state.geminiApiKey
         FormFillerDialog(
             fields = state.formFields,
             onDismiss = { showFormFillerDialog = false },
-            onSave = { updated -> showFormFillerDialog = false; viewModel.applyFormFields(updated) }
+            onSave = { updated, flatten -> showFormFillerDialog = false; viewModel.applyFormFields(updated, flatten) }
         )
     }
 
@@ -1099,6 +1388,40 @@ onToggleOnline = { on -> viewModel.updateOnlineAiSettings(on, state.geminiApiKey
         })
     }
 
+    if (showUnsavedExitDialog) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedExitDialog = false },
+            title = { Text("Save Your Edits?", fontWeight = FontWeight.Bold) },
+            text = { Text("You have ${state.annotations.size} unsaved annotation(s). Save to a PDF before exiting Edit Mode?", fontSize = 13.sp) },
+            confirmButton = {
+                Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { showUnsavedExitDialog = false; requestSavePdf() }) { Text("Save PDF") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnsavedExitDialog = false; viewModel.exitEditMode() }) { Text("Exit Without Saving") }
+            }
+        )
+    }
+
+    editingStickyNote?.let { note ->
+        var noteText by remember(note.id) { mutableStateOf(note.text) }
+        AlertDialog(
+            onDismissRequest = { editingStickyNote = null },
+            title = { Text("Sticky Note (Page ${note.pageIndex + 1})", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(value = noteText, onValueChange = { noteText = it }, label = { Text("Note text") }, modifier = Modifier.fillMaxWidth())
+            },
+            confirmButton = {
+                Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { viewModel.updateAnnotationText(note.id, noteText.trim()); editingStickyNote = null }) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { viewModel.deleteAnnotation(note.id); editingStickyNote = null }) { Text("Delete", color = AcroRed) }
+                    TextButton(onClick = { editingStickyNote = null }) { Text("Close") }
+                }
+            }
+        )
+    }
+
     pendingStickyPlacement?.let { (pageIdx, nx, ny) ->
         TextPromptDialog(title = "Add Sticky Note (Page ${pageIdx + 1})", onDismiss = { pendingStickyPlacement = null }, onConfirm = { txt ->
             if (txt.isNotBlank()) {
@@ -1122,7 +1445,9 @@ private fun PdfPageCard(
     onDoubleTapZoom: () -> Unit,
     onWordTapped: (Int) -> Unit,
     onSuggestedCaptureTap: (SuggestedOutline) -> Unit,
-    onToggleImmersive: () -> Unit
+    onToggleImmersive: () -> Unit,
+    onStickyNoteTap: (PdfAnnotation) -> Unit,
+    onSelectAnnotation: (String?) -> Unit
 ) {
     var boxSize by remember { mutableStateOf(IntSize(1, 1)) }
     var dragStart by remember { mutableStateOf<Offset?>(null) }
@@ -1149,31 +1474,52 @@ private fun PdfPageCard(
                             val nx = (offset.x / boxSize.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                             val ny = (offset.y / boxSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
 
+                            if (!state.hideAnnotations) {
+                                val hitSticky = state.annotations.firstOrNull { a ->
+                                    a.pageIndex == pageIndex && a.tool == AnnotationTool.STICKY_NOTE &&
+                                        kotlin.math.abs(nx - a.x) < 0.06f && kotlin.math.abs(ny - a.y) < 0.05f
+                                }
+                                if (hitSticky != null) {
+                                    onStickyNoteTap(hitSticky)
+                                    return@detectTapGestures
+                                }
+                            }
+
                             if (!state.isEditMode) {
-                                // Check if user tapped a Suggested Capture outline first, else select word
+                                if (state.meConfig.showVirtualOutlines) {
+                                    val hitOutline = state.suggestedOutlinesByPage[pageIndex].orEmpty().firstOrNull { o -> nx in o.x..(o.x + o.width) && ny in o.y..(o.y + o.height) }
+                                    if (hitOutline != null) {
+                                        onSuggestedCaptureTap(hitOutline)
+                                        return@detectTapGestures
+                                    }
+                                }
                                 val words = state.wordBoxesByPage[pageIndex].orEmpty()
                                 val hitWordIdx = words.indexOfFirst { w -> nx in w.x..(w.x + w.width) && ny in w.y..(w.y + w.height) }
                                 if (hitWordIdx >= 0) {
                                     onWordTapped(hitWordIdx)
                                 } else {
-                                    val hitOutline = if (state.meConfig.showVirtualOutlines) {
-                                        state.suggestedOutlinesByPage[pageIndex].orEmpty().firstOrNull { o -> nx in o.x..(o.x + o.width) && ny in o.y..(o.y + o.height) }
-                                    } else null
-                                    if (hitOutline != null) {
-                                        onSuggestedCaptureTap(hitOutline)
-                                    } else {
-                                        onToggleImmersive()
-                                    }
+                                    onToggleImmersive()
                                 }
                                 return@detectTapGestures
                             }
 
                             when (state.activeTool) {
+                                AnnotationTool.SELECT -> {
+                                    val hitAnnot = state.annotations.lastOrNull { a ->
+                                        a.pageIndex == pageIndex &&
+                                            nx in (a.x - 0.04f)..(a.x + a.width.coerceAtLeast(0.14f) + 0.04f) &&
+                                            ny in (a.y - 0.04f)..(a.y + a.height.coerceAtLeast(0.08f) + 0.04f)
+                                    }
+                                    onSelectAnnotation(hitAnnot?.id)
+                                }
                                 AnnotationTool.TEXT -> onRequestText(nx, ny)
                                 AnnotationTool.STICKY_NOTE -> onRequestSticky(nx, ny)
                                 AnnotationTool.CHECKMARK -> onAddAnnotation(PdfAnnotation(pageIndex = pageIndex, tool = AnnotationTool.CHECKMARK, x = nx, y = ny, colorArgb = 0xFF16A34A.toInt(), text = "✓"))
                                 AnnotationTool.STAMP -> state.pendingStampText?.let { stamp -> onAddAnnotation(PdfAnnotation(pageIndex = pageIndex, tool = AnnotationTool.STAMP, x = nx, y = ny, colorArgb = state.pendingStampColor, text = stamp)) }
-                                AnnotationTool.SIGNATURE -> state.pendingSignatureBytes?.let { sig -> onAddAnnotation(PdfAnnotation(pageIndex = pageIndex, tool = AnnotationTool.SIGNATURE, x = (nx - 0.14f).coerceAtLeast(0.02f), y = (ny - 0.04f).coerceAtLeast(0.02f), width = 0.28f, signaturePngBytes = sig)) }
+                                AnnotationTool.SIGNATURE -> state.pendingSignatureBytes?.let { sig ->
+                                    val wFrac = state.pendingSignatureWidth
+                                    onAddAnnotation(PdfAnnotation(pageIndex = pageIndex, tool = AnnotationTool.SIGNATURE, x = (nx - wFrac / 2f).coerceAtLeast(0.02f), y = (ny - 0.04f).coerceAtLeast(0.02f), width = wFrac, signaturePngBytes = sig))
+                                }
                                 else -> Unit
                             }
                         }
@@ -1225,12 +1571,14 @@ private fun PdfPageCard(
                     }
                 }
 
-                // 1b. Highlight Live Search Matches directly on the page
+                // 1b. Highlight Live Search Matches directly on the page (distinct color for active match page)
                 if (state.searchQuery.length >= 2) {
                     val q = state.searchQuery.lowercase()
+                    val activePage = state.searchMatches.getOrNull(state.currentSearchIndex)?.pageIndex
+                    val hlColor = if (activePage == pageIndex) Color(0xFFEA580C).copy(alpha = 0.55f) else Color(0xFFFACC15).copy(alpha = 0.38f)
                     state.wordBoxesByPage[pageIndex].orEmpty().forEach { wb ->
                         if (wb.text.lowercase().contains(q)) {
-                            drawRect(Color(0xFFF59E0B).copy(alpha = 0.45f), Offset(wb.x * w, wb.y * h), Size(wb.width * w, wb.height * h))
+                            drawRect(hlColor, Offset(wb.x * w, wb.y * h), Size(wb.width * w, wb.height * h))
                         }
                     }
                 }
@@ -1257,8 +1605,9 @@ private fun PdfPageCard(
                             AnnotationTool.REDACT -> drawRect(Color.Black, Offset(a.x * w, a.y * h), Size(a.width * w, a.height * h))
                             AnnotationTool.RECT -> drawRect(col, Offset(a.x * w, a.y * h), Size(a.width * w, a.height * h), style = Stroke(width = 4f))
                             AnnotationTool.DRAW -> if (a.points.size > 1) {
+                                val strokeW = when (state.editSizeLevel) { 0 -> 3f; 1 -> 5.5f; else -> 9f }
                                 val p = Path().apply { moveTo(a.points.first().x * w, a.points.first().y * h); a.points.drop(1).forEach { lineTo(it.x * w, it.y * h) } }
-                                drawPath(p, col, style = Stroke(width = 5f))
+                                drawPath(p, col, style = Stroke(width = strokeW))
                             }
                             AnnotationTool.STICKY_NOTE -> drawCircle(Color(0xFFFACC15), radius = 14f, center = Offset(a.x * w, a.y * h))
                             else -> Unit
@@ -1277,7 +1626,7 @@ private fun PdfPageCard(
                         AnnotationTool.TEXT -> Text(
                             text = a.text,
                             color = Color(a.colorArgb),
-                            fontSize = 12.sp,
+                            fontSize = when (state.editSizeLevel) { 0 -> 10.sp; 1 -> 13.sp; else -> 17.sp },
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.offset(x = xDp, y = yDp)
                         )
@@ -1325,11 +1674,152 @@ private fun PdfPageCard(
         }
     }
 }
+
 @Composable
-private fun DrawerSidebarContent(state: PdfUiState, onJumpToPage: (Int) -> Unit, onAddBookmark: () -> Unit, onDeleteAnnot: (String) -> Unit, onOpenHistory: (HistoryEntry) -> Unit, onCloseDrawer: () -> Unit, onBossMode: () -> Unit, onPhotoToPdf: () -> Unit, onTranslatePdf: () -> Unit, onEditLock: () -> Unit, onAiMode: () -> Unit, onOrganizePages: () -> Unit, onMerge: () -> Unit, onSplit: () -> Unit, onCompress: () -> Unit, onProtect: () -> Unit, onFlatten: () -> Unit, onFillForm: () -> Unit, onQrScanner: () -> Unit, onWatermark: () -> Unit, onHeaderFooter: () -> Unit, onExtractText: () -> Unit, onExportPng: () -> Unit, onProperties: () -> Unit, onReadingComfort: () -> Unit, onSetBasicMode: (Boolean) -> Unit) {
-var selectedTab by remember { mutableStateOf(0) }; val hist = if (state.isInMeMode) state.meHistory else state.normalHistory
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) { Text(if (state.isInMeMode) "BOSS Mode Studio" else "AcroFree Studio", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 8.dp)); TabRow(selectedTabIndex = selectedTab) { Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Tools", fontSize = 11.sp) }); Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Pages", fontSize = 11.sp) }); Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("History", fontSize = 11.sp) }); Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Settings", fontSize = 11.sp) }) }; Spacer(Modifier.height(10.dp)); when (selectedTab) {
-     0 -> Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { ToolSheetRow(icon = Icons.Default.List, title = "Organize Pages", subtitle = "Reorder, rotate & delete pages", badgeColor = Color(0xFF1E88E5), onClick = { onCloseDrawer(); onOrganizePages() }); ToolSheetRow(icon = Icons.Default.Add, title = "Merge PDFs", subtitle = "Combine multiple PDF files", badgeColor = Color(0xFF43A047), onClick = { onCloseDrawer(); onMerge() }); ToolSheetRow(icon = Icons.Default.Menu, title = "Split PDF", subtitle = "Extract page ranges", badgeColor = Color(0xFFFB8C00), onClick = { onCloseDrawer(); onSplit() }); ToolSheetRow(icon = Icons.Default.Refresh, title = "Compress PDF", subtitle = "Reduce file size", badgeColor = Color(0xFF8E24AA), onClick = { onCloseDrawer(); onCompress() }); ToolSheetRow(icon = Icons.Default.Lock, title = "Protect PDF", subtitle = "Add password encryption", badgeColor = Color(0xFFE53935), onClick = { onCloseDrawer(); onProtect() }); ToolSheetRow(icon = Icons.Default.CheckCircle, title = "Flatten PDF", subtitle = "Bake annotations permanently", badgeColor = Color(0xFF00ACC1), onClick = { onCloseDrawer(); onFlatten() }); ToolSheetRow(icon = Icons.Default.Edit, title = "Fill Form", subtitle = "Complete PDF form fields", badgeColor = Color(0xFF3949AB), onClick = { onCloseDrawer(); onFillForm() }); ToolSheetRow(icon = Icons.Default.Search, title = "QR Scanner", subtitle = "Scan QR & barcodes", badgeColor = Color(0xFFD81B60), onClick = { onCloseDrawer(); onQrScanner() }); ToolSheetRow(icon = Icons.Default.Create, title = "Watermark", subtitle = "Add custom watermark", badgeColor = Color(0xFF00897B), onClick = { onCloseDrawer(); onWatermark() }); ToolSheetRow(icon = Icons.Default.DateRange, title = "Header & Footer", subtitle = "Add page numbers & headers", badgeColor = Color(0xFFF4511E), onClick = { onCloseDrawer(); onHeaderFooter() }); ToolSheetRow(icon = Icons.Default.Send, title = "Extract Text", subtitle = "Copy all text from PDF", badgeColor = Color(0xFF7CB342), onClick = { onCloseDrawer(); onExtractText() }); ToolSheetRow(icon = Icons.Default.Share, title = "Export as PNG", subtitle = "Save pages as images", badgeColor = Color(0xFF5E35B1), onClick = { onCloseDrawer(); onExportPng() }); ToolSheetRow(icon = Icons.Default.Add, title = "Photo to PDF", subtitle = "Convert images to PDF", badgeColor = Color(0xFFFFB300), onClick = { onCloseDrawer(); onPhotoToPdf() }); ToolSheetRow(icon = Icons.Default.Info, title = "Translate PDF", subtitle = "Translate document text", badgeColor = Color(0xFF039BE5), onClick = { onCloseDrawer(); onTranslatePdf() }); ToolSheetRow(icon = Icons.Default.Info, title = "Properties", subtitle = "View document metadata", badgeColor = Color(0xFF6D4C41), onClick = { onCloseDrawer(); onProperties() }); ToolSheetRow(icon = Icons.Default.Lock, title = "Edit Lock", subtitle = "Toggle read-only mode", badgeColor = Color(0xFFC0CA33), onClick = { onCloseDrawer(); onEditLock() }); ToolSheetRow(icon = Icons.Default.Face, title = "BOSS Mode", subtitle = "Switch private workspace", badgeColor = Color(0xFF546E7A), onClick = { onCloseDrawer(); onBossMode() }); ToolSheetRow(icon = Icons.Default.Star, title = "AI Assistant", subtitle = "Ask AI about this PDF", badgeColor = Color(0xFFEC407A), onClick = { onCloseDrawer(); onAiMode() }) }
-     1 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) { items(state.pageCount) { idx -> val bmp = state.thumbnails[idx]; Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(if (idx == state.currentPage) 2.dp else 1.dp, if (idx == state.currentPage) AcroRed else Color.Gray.copy(alpha = 0.3f), RoundedCornerShape(8.dp)).clickable { onJumpToPage(idx) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { if (bmp != null) Image(bitmap = bmp.asImageBitmap(), contentDescription = "Thumb ${idx + 1}", modifier = Modifier.size(48.dp, 64.dp)); Text("Page ${idx + 1}", fontWeight = FontWeight.Medium) } } }
-     2 -> Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = onAddBookmark, modifier = Modifier.fillMaxWidth()) { Text("Bookmark Page ${state.currentPage + 1}") }; if (state.bookmarks.isNotEmpty()) { Text("Bookmarks", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)); state.bookmarks.forEach { b -> Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.Gray.copy(alpha = 0.08f)).clickable { onJumpToPage(b.pageIndex) }.padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(b.title); Text("P.${b.pageIndex + 1}", color = AcroRed) } } }; if (hist.isNotEmpty()) { Text("Recent History", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)); hist.forEach { h -> Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.Gray.copy(alpha = 0.08f)).clickable { onOpenHistory(h) }.padding(10.dp)) { Text(h.name, fontWeight = FontWeight.Medium, maxLines = 1); Text("Page ${h.lastPage + 1}", fontSize = 11.sp, color = Color.Gray) } } }; if (state.annotations.isNotEmpty()) { Text("Annotations", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)); state.annotations.forEach { a -> Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.Gray.copy(alpha = 0.08f)).padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("${a.tool.label} (P.${a.pageIndex + 1})", fontSize = 12.sp, modifier = Modifier.weight(1f).clickable { onJumpToPage(a.pageIndex) }); IconButton(onClick = { onDeleteAnnot(a.id) }) { Icon(Icons.Default.Delete, contentDescription = "Del", tint = AcroRed) } } } } }
-     3 -> Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("Workspace Mode", fontWeight = FontWeight.SemiBold, fontSize = 13.sp); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(selected = state.meConfig.isBasicMode, onClick = { onSetBasicMode(true) }, label = { Text("Basic Mode") }); FilterChip(selected = !state.meConfig.isBasicMode, onClick = { onSetBasicMode(false) }, label = { Text("Pro Studio") }) }; Spacer(Modifier.height(4.dp)); ToolSheetRow(icon = Icons.Default.Info, title = "Reading Comfort", subtitle = "Brightness, sepia & night filter", badgeColor = Color(0xFF00897B), onClick = { onCloseDrawer(); onReadingComfort() }); ToolSheetRow(icon = Icons.Default.Lock, title = "Edit Lock", subtitle = "Toggle read-only protection", badgeColor = Color(0xFFE53935), onClick = { onCloseDrawer(); onEditLock() }); ToolSheetRow(icon = Icons.Default.Face, title = "BOSS Mode", subtitle = "Switch private workspace", badgeColor = Color(0xFF3949AB), onClick = { onCloseDrawer(); onBossMode() }); ToolSheetRow(icon = Icons.Default.Star, title = "AI Assistant", subtitle = "Ask AI about this PDF", badgeColor = Color(0xFF8E24AA), onClick = { onCloseDrawer(); onAiMode() }) } } } }
+private fun DrawerSidebarContent(
+    state: PdfUiState,
+    onJumpToPage: (Int) -> Unit,
+    onAddBookmark: () -> Unit,
+    onDeleteAnnot: (String) -> Unit,
+    onOpenHistory: (HistoryEntry) -> Unit,
+    onToggleBasicMode: (Boolean) -> Unit,
+    onOpenComfort: () -> Unit,
+    onOpenBossMode: () -> Unit,
+    onPhotoToPdf: () -> Unit,
+    onSecurityLock: () -> Unit,
+    onOnlineAi: () -> Unit,
+    onOrganize: () -> Unit,
+    onMerge: () -> Unit,
+    onSplit: () -> Unit,
+    onCompress: () -> Unit,
+    onProtect: () -> Unit,
+    onFlatten: () -> Unit,
+    onFillForm: () -> Unit,
+    onQrScanner: () -> Unit,
+    onTranslate: () -> Unit,
+    onWatermark: () -> Unit,
+    onHeaderFooter: () -> Unit,
+    onExtractText: () -> Unit,
+    onExportPng: () -> Unit,
+    onProperties: () -> Unit,
+    onSaveUnlockedCopy: () -> Unit,
+    onToggleStarHistory: (String) -> Unit
+) {
+    var selectedTab by remember { mutableStateOf(0) } // 0=All Tools, 1=Pages, 2=History/Marks, 3=Settings
+    val hist = if (state.isInMeMode) state.meHistory else state.normalHistory
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(if (state.isInMeMode) "BOSS Menu" else "DocCraft Menu", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Surface(color = Color(0xFF059669).copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                Text("100% FREE", color = Color(0xFF34D399), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+            }
+        }
+        PrimaryTabRow(selectedTabIndex = selectedTab) {
+            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Tools", fontSize = 11.sp) })
+            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Pages", fontSize = 11.sp) })
+            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("History", fontSize = 11.sp) })
+            Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Settings", fontSize = 11.sp) })
+        }
+        Spacer(Modifier.height(10.dp))
+        when (selectedTab) {
+            0 -> Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ToolSheetRow(Icons.Default.Shield, if (state.isInMeMode) "BOSS Mode Vault" else "Enter BOSS Mode", "Separate PIN & Hidden Vault", onOpenBossMode, Color(0xFF6366F1))
+                ToolSheetRow(Icons.Default.CameraAlt, "Photo / Camera to PDF", "Scan, 4-Edge Crop & AI Polish", onPhotoToPdf, Color(0xFF06B6D4))
+                ToolSheetRow(Icons.Default.Translate, "Translate & Read PDF", "8 Offline Languages", onTranslate, Color(0xFF10B981))
+                ToolSheetRow(Icons.Default.Lock, "Edit Lock (${if (state.isEditLockEnabled) "ON" else "OFF"})", "4-Digit PIN & Biometrics", onSecurityLock, Color(0xFFF59E0B))
+                ToolSheetRow(Icons.Default.AutoAwesome, "AI Mode (${if (state.isOnlineAiEnabled) "Online" else "Offline"})", "Toggle Gemini AI redrafting", onOnlineAi, Color(0xFF8B5CF6))
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                ToolSheetRow(Icons.Default.GridView, "Organize Pages", "Reorder, rotate, delete, insert", onOrganize, Color(0xFF0EA5E9))
+                ToolSheetRow(Icons.Default.CallMerge, "Merge PDFs", "Combine multiple PDFs", onMerge, Color(0xFF14B8A6))
+                ToolSheetRow(Icons.Default.ContentCut, "Split Pages", "Extract page ranges", onSplit, Color(0xFFF43F5E))
+                ToolSheetRow(Icons.Default.Compress, "Compress PDF", "100% offline size reduction", onCompress, Color(0xFFF97316))
+                ToolSheetRow(Icons.Default.VpnKey, "Password-Protect", "Encrypt PDF with password", onProtect, Color(0xFFEF4444))
+                if (state.wasUnlockedFromPassword) {
+                    ToolSheetRow(Icons.Default.LockOpen, "Save Unlocked Copy", "Save decrypted PDF without password", onSaveUnlockedCopy, Color(0xFF10B981))
+                }
+                ToolSheetRow(Icons.Default.VerifiedUser, "Save Flattened PDF", "Non-editable legal copy", onFlatten, Color(0xFF059669))
+                ToolSheetRow(Icons.Default.EditNote, if (state.formFields.isNotEmpty()) "Fill Form (${state.formFields.size})" else "Fill Interactive Form", "Native PDF form fields", onFillForm, Color(0xFF3B82F6))
+                ToolSheetRow(Icons.Default.QrCodeScanner, "QR & Barcode Scanner", "Offline code scanner", onQrScanner, Color(0xFFA855F7))
+                ToolSheetRow(Icons.Default.WaterDrop, "Add Watermark", "Diagonal watermark stamp", onWatermark, Color(0xFF06B6D4))
+                ToolSheetRow(Icons.Default.FormatListNumbered, "Headers & Numbers", "Auto page numbers", onHeaderFooter, Color(0xFF6366F1))
+                ToolSheetRow(Icons.Default.Description, "Extract All Text", "Copy or AI-summarize text", onExtractText, Color(0xFF64748B))
+                ToolSheetRow(Icons.Default.Image, "Export Page as PNG", "High-resolution page image", onExportPng, Color(0xFFEC4899))
+                ToolSheetRow(Icons.Default.Info, "Document Properties", "View & edit PDF metadata", onProperties, Color(0xFF3B82F6))
+            }
+            1 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(state.pageCount) { idx ->
+                    val bmp = state.thumbnails[idx]
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(if (idx == state.currentPage) 2.dp else 1.dp, if (idx == state.currentPage) AcroRed else Color.Gray.copy(alpha = 0.3f), RoundedCornerShape(8.dp)).clickable { onJumpToPage(idx) }.padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (bmp != null) Image(bitmap = bmp.asImageBitmap(), contentDescription = "Thumb ${idx + 1}", modifier = Modifier.size(48.dp, 64.dp))
+                        Text("Page ${idx + 1}", fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+            2 -> Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = onAddBookmark, modifier = Modifier.fillMaxWidth()) { Text("Bookmark Page ${state.currentPage + 1}") }
+                if (state.bookmarks.isNotEmpty()) {
+                    Text("Bookmarks", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.Gray)
+                    state.bookmarks.forEach { b ->
+                        Row(modifier = Modifier.fillMaxWidth().clickable { onJumpToPage(b.pageIndex) }.padding(6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(b.title, fontSize = 12.sp); Text("p.${b.pageIndex + 1}", fontSize = 11.sp, color = AcroRed)
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Text("Recent Documents", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.Gray)
+                hist.forEach { h ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (h.isStarred) Color(0xFFF59E0B).copy(alpha = 0.14f) else Color.Gray.copy(alpha = 0.12f)).clickable { onOpenHistory(h) }.padding(horizontal = 8.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (h.isStarred) "★" else "☆",
+                            color = if (h.isStarred) Color(0xFFF59E0B) else Color.Gray,
+                            fontSize = 15.sp,
+                            modifier = Modifier.clickable { onToggleStarHistory(h.sourcePath) }.padding(end = 6.dp)
+                        )
+                        Text(h.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1)
+                        Text("p.${h.lastPage + 1}", fontSize = 11.sp, color = AcroRed, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (state.annotations.isNotEmpty()) {
+                    HorizontalDivider()
+                    Text("Annotations (${state.annotations.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.Gray)
+                    state.annotations.forEach { a ->
+                        Row(modifier = Modifier.fillMaxWidth().clickable { onJumpToPage(a.pageIndex) }.padding(4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${a.tool.label} (p.${a.pageIndex + 1})", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { onDeleteAnnot(a.id) }, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.Delete, "Delete", tint = AcroRed, modifier = Modifier.size(16.dp)) }
+                        }
+                    }
+                }
+            }
+            else -> Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Interface Mode", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("Choose Basic Mode for a clean, distraction-free everyday toolbar, or Pro Mode for all studio shortcuts at the top.", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(
+                        selected = state.meConfig.isBasicMode,
+                        onClick = { onToggleBasicMode(true) },
+                        label = { Text("Basic Mode", fontSize = 12.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = !state.meConfig.isBasicMode,
+                        onClick = { onToggleBasicMode(false) },
+                        label = { Text("Pro Studio", fontSize = 12.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                HorizontalDivider()
+                ToolSheetRow(Icons.Default.Brightness6, "Reading Comfort & Keys", "Brightness, Blue-Light Filter & Volume-Key Paging", onOpenComfort, Color(0xFFF59E0B))
+                ToolSheetRow(Icons.Default.Lock, "Edit & Save PIN Lock", if (state.isEditLockEnabled) "Enabled (Tap to disable)" else "Disabled (Tap to set PIN)", onSecurityLock, Color(0xFFEF4444))
+                ToolSheetRow(Icons.Default.Shield, "BOSS Mode Vault & Themes", "Wallpapers, Accents & Hidden PDFs", onOpenBossMode, Color(0xFF6366F1))
+                ToolSheetRow(Icons.Default.AutoAwesome, "AI Assistant Settings", if (state.isOnlineAiEnabled) "Online Gemini Active" else "100% Offline Built-in", onOnlineAi, Color(0xFF8B5CF6))
+            }
+        }
+    }
+}

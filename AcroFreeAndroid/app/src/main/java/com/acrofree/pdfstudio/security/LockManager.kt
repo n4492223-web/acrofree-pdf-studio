@@ -25,7 +25,7 @@ class LockManager(context: Context) {
         prefs.edit().putBoolean("edit_lock_enabled", false).apply()
     }
 
-    // Separate Me Mode Vault Lock
+    // Separate BOSS Mode Vault Lock
     fun hasVaultPin(): Boolean = !prefs.getString("vault_pin_hash", null).isNullOrEmpty()
     fun setVaultPin(pin: String) {
         prefs.edit().putString("vault_pin_hash", sha256("acro_vault_" + pin)).apply()
@@ -36,10 +36,12 @@ class LockManager(context: Context) {
     fun canUseBiometrics(context: Context): Boolean {
         return try {
             val bm = BiometricManager.from(context)
-        return bm.canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
-        ) == BiometricManager.BIOMETRIC_SUCCESS
-    } catch (_: Throwable) { false }
+            bm.canAuthenticate(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
+            ) == BiometricManager.BIOMETRIC_SUCCESS
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun promptBiometric(
@@ -49,32 +51,41 @@ class LockManager(context: Context) {
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
-        try { if (activity.isFinishing || activity.isDestroyed) { runCatching { onError("Use 4-Digit PIN") }; return }
-            val executor = ContextCompat.getMainExecutor(activity)
-        val prompt = BiometricPrompt(
-            activity,
-            executor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    super.onAuthenticationSucceeded(result)
-                    runCatching { onSuccess() }
-                }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    super.onAuthenticationError(errorCode, errString)
-                    runCatching { onError(errString.toString()) }
-                }
+        try {
+            if (activity.isFinishing || activity.isDestroyed) {
+                onError("Use 4-Digit PIN")
+                return
             }
-        )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(title)
-            .setSubtitle(subtitle)
-            .setNegativeButtonText("Use 4-Digit PIN")
-            .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
+            val executor = ContextCompat.getMainExecutor(activity)
+            val prompt = BiometricPrompt(
+                activity,
+                executor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        super.onAuthenticationSucceeded(result)
+                        runCatching { onSuccess() }
+                    }
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        super.onAuthenticationError(errorCode, errString)
+                        runCatching { onError(errString.toString()) }
+                    }
+                    override fun onAuthenticationFailed() {
+                        super.onAuthenticationFailed()
+                    }
+                }
             )
-            .build()
-        prompt.authenticate(info)
-    } catch (_: Throwable) { runCatching { onError("Biometric unavailable — enter your 4-Digit PIN") } }
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .setNegativeButtonText("Use 4-Digit PIN")
+                .setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
+                )
+                .build()
+            prompt.authenticate(info)
+        } catch (t: Throwable) {
+            runCatching { onError("Biometric unavailable — enter your 4-Digit PIN") }
+        }
     }
 
     private fun sha256(input: String): String {

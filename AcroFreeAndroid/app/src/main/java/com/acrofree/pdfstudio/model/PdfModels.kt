@@ -137,7 +137,8 @@ data class HistoryEntry(
     val zoom: Float,
     val isLiquidMode: Boolean,
     val readingTheme: ReadingTheme,
-    val timestamp: Long
+    val timestamp: Long,
+    val isStarred: Boolean = false
 )
 
 data class VaultFileItem(
@@ -153,7 +154,9 @@ data class MeModeConfig(
     val isOnlineAiEnabled: Boolean = false,
     val geminiApiKey: String = "",
     val oneHandedBottomBar: Boolean = false,
-    val showVirtualOutlines: Boolean = true,
+    val showVirtualOutlines: Boolean = false,
+    val savedBrightness: Float = -1f,
+    val savedBlueLight: Float = 0f,
     val uiFontStyle: UiFontStyle = UiFontStyle.SANS,
     val wallpaper: WorkspaceWallpaper = WorkspaceWallpaper.AMOLED_PURE,
     val surfaceBgArgb: Int = 0xFF1B1D22.toInt(),
@@ -179,7 +182,8 @@ data class PhotoPageDraft(
     val cropLeft: Float = 0f,
     val cropTop: Float = 0f,
     val cropRight: Float = 1f,
-    val cropBottom: Float = 1f
+    val cropBottom: Float = 1f,
+    val rotationDeg: Int = 0
 )
 
 data class PdfFormField(
@@ -282,5 +286,13 @@ data class PdfUiState(
     val savedSignatures: List<ByteArray> = emptyList(),
     val readerBrightness: Float = -1f,
     val blueLightFilter: Float = 0f,
-    val lastDeletedAnnotation: PdfAnnotation? = null
+    val lastDeletedAnnotation: PdfAnnotation? = null,
+    val speechRate: Float = 1.0f,
+    val ttsAutoAdvance: Boolean = true,
+    val ttsSpokenLanguage: AppTranslateLanguage? = null,
+    val isPreparingTts: Boolean = false,
+    val liquidFontStyle: UiFontStyle = UiFontStyle.SANS,
+    val editSizeLevel: Int = 1,
+    val pendingSignatureWidth: Float = 0.28f,
+    val wasUnlockedFromPassword: Boolean = false
 )
