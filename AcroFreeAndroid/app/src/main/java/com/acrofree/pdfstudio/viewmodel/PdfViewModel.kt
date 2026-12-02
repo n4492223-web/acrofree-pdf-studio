@@ -2,6 +2,9 @@ package com.acrofree.pdfstudio.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.CancellationSignal
@@ -481,9 +484,25 @@ onResult(false, err.message ?: "Gemini connection test failed")
 }
 }
 }
-
+    fun openCurrentPdfInGeminiApp(context: Context) {
+        val file = workingFile ?: return
+        viewModelScope.launch {
+            val out = withContext(Dispatchers.IO) { file.copyTo(File(context.cacheDir, "gemini_share.pdf"), overwrite = true) }
+            PdfEngine.sendPdfToGeminiApp(context, out); showStatus("Opening PDF in Google Gemini...")
+        }
+    }
+    fun openGeminiWebWithPdfText(context: Context) {
+        viewModelScope.launch {
+            val txt = withContext(Dispatchers.IO) { val st = _uiState.value; val cached = st.extractedPagesText.entries.sortedBy { it.key }.joinToString("\n\n") { it.value }; cached.ifBlank { val f = workingFile ?: return@withContext ""; (0 until st.pageCount.coerceIn(1, 10)).mapNotNull { PdfEngine.extractTextWithAiFallback(f, it).takeIf { t -> t.isNotBlank() } }.joinToString("\n\n") } }
+            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("PDF Text", "Analyze and summarize this PDF:\n\n${txt.take(15000)}"))
+            showStatus("PDF text copied! Paste directly into Google Gemini"); context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://gemini.google.com/app")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+    
 fun askGeminiAboutPdf(question: String, onResult: (String) -> Unit) {
-val key = _uiState.value.geminiApiKey.trim()
+        val st = _uiState.value
+    val key = st.geminiApiKey.replace(Regex("[\\s\"']"), "")
+    if (!st.isOnlineAiEnabled || key.length < 10) { onResult("Please enable Online AI and paste your Google Gemini API key first."); return }
 viewModelScope.launch {
 val result = withContext(Dispatchers.IO) {
 val state = _uiState.value
