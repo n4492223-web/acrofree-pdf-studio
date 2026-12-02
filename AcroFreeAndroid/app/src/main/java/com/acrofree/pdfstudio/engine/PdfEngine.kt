@@ -830,7 +830,7 @@ object PdfEngine {
         val clean = pdfContext.trim()
         if (clean.isEmpty()) return "No readable text found on this PDF yet. Try running OCR or opening a text PDF."
         val q = userPrompt.lowercase()
-        val sentences = clean.split(Regex("(?<=[.!?]\)\s+")).map { it.trim() }.filter { it.length > 18 }
+        val sentences = clean.split('.', '!', '?').map { it.trim() }.filter { it.length > 18 }
         return when {
             q.contains("email") || q.contains("reply") -> aiRedraftText(clean.take(1500), "email")
             q.contains("action") || q.contains("bullet") || q.contains("risk") -> aiRedraftText(clean.take(1800), "bullets")
