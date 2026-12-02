@@ -1675,6 +1675,7 @@ private fun PdfPageCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DrawerSidebarContent(
     state: PdfUiState,
