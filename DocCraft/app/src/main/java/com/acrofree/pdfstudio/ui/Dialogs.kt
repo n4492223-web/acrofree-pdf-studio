@@ -35,11 +35,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.acrofree.pdfstudio.engine.PdfEngine
 import com.acrofree.pdfstudio.model.*
 import com.acrofree.pdfstudio.ui.theme.AcroRed
@@ -69,23 +73,55 @@ fun AllToolsBottomSheet(
     onExportPng: () -> Unit,
     onCompressPdf: () -> Unit,
     onProtectPdf: () -> Unit,
+    onUnlockPdf: () -> Unit,
+    onPrivacyScrubber: () -> Unit,
+    onQuickRecipes: () -> Unit,
+    onExportStudyNotes: () -> Unit,
     onQrScanner: () -> Unit,
     onProperties: () -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .fillMaxSize()
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.TopCenter
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("All PDF Tools", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Surface(color = Color(0xFF059669).copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
-                    Text("100% FREE", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-                }
-            }
+            Surface(
+                shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+                tonalElevation = 8.dp,
+                shadowElevation = 12.dp,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp)
+                    .clickable(enabled = false) {}
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("All PDF Tools", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Surface(color = Color(0xFF059669).copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                                Text("100% FREE", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                            }
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(18.dp))
+                        }
+                    }
             ToolSheetRow(Icons.Default.Shield, if (isInMeMode) "BOSS Mode Vault & Customizer" else "Enter BOSS Mode (Private Vault)", "Separate PIN, Hidden PDFs & Samsung-style UI", onOpenMeMode)
             ToolSheetRow(Icons.Default.CameraAlt, "Photo / Camera to PDF", "Enhanced Scan or AI Editable Font + Review Mode", onPhotoToPdf)
             ToolSheetRow(Icons.Default.Lock, "Edit & Save PIN Lock (${if (isEditLockEnabled) "ON" else "OFF"})", "4-Digit PIN & Biometric protection for edits", onSecurityLock)
@@ -99,15 +135,21 @@ fun AllToolsBottomSheet(
                 ToolSheetRow(Icons.Default.Draw, "Fill & Sign (Draw or Photo)", "Draw signature or upload clean photo", onSign)
                 ToolSheetRow(Icons.Default.Verified, "Add Stamp", "Approved, Confidential, Draft, Reviewed, Paid", onStamp)
             }
-            ToolSheetRow(Icons.Default.Compress, "Compress PDF Size", "Low / Medium / High size reduction", onCompressPdf)
+            ToolSheetRow(Icons.Default.Compress, "Compress PDF / Exact KB", "Low/Med/High or exact 100 KB / 200 KB / 1 MB portal limit", onCompressPdf)
             ToolSheetRow(Icons.Default.VpnKey, "Password-Protect PDF", "Encrypt & export PDF with a password", onProtectPdf)
+            ToolSheetRow(Icons.Default.LockOpen, "Unlock / Remove PDF Password", "Remove password from e-Aadhaar, bank statements & ITRs", onUnlockPdf)
+            ToolSheetRow(Icons.Default.PrivacyTip, "Privacy & PII Scrubber", "Auto-detect & redact emails, phones, IDs + strip metadata", onPrivacyScrubber)
+            ToolSheetRow(Icons.Default.Bolt, "Smart Quick Recipes", "One-tap pipelines: <200KB portal, Scrub & Share, Scan OCR", onQuickRecipes)
+            ToolSheetRow(Icons.Default.MenuBook, "Study Notebook, Flashcards & Streak", "Tap-to-jump notes, active recall quiz & study export", onExportStudyNotes)
             ToolSheetRow(Icons.Default.QrCodeScanner, "QR & Barcode Scanner", "Scan QR or barcode from camera/gallery offline", onQrScanner)
             ToolSheetRow(Icons.Default.WaterDrop, "Add Watermark", "Apply diagonal watermark to all pages", onWatermark)
             ToolSheetRow(Icons.Default.FormatListNumbered, "Header, Footer & Page Numbers", "Auto-number every page", onHeaderFooter)
             ToolSheetRow(Icons.Default.Description, "Extract All Text", "Read, copy, or export plain text", onExtractText)
             ToolSheetRow(Icons.Default.Image, "Export Current Page as PNG", "Save high-resolution page image", onExportPng)
             ToolSheetRow(Icons.Default.Info, "Document Properties", "View and edit PDF metadata", onProperties)
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(12.dp))
+                }
+            }
         }
     }
 }
@@ -233,8 +275,11 @@ fun PinLockDialog(
 
 @Composable
 fun SignaturePadDialog(
+    savedSignatures: List<SavedSignatureItem>,
     onDismiss: () -> Unit,
     onApplySignature: (ByteArray) -> Unit,
+    onUseSavedSignature: (ByteArray) -> Unit,
+    onDeleteSavedSignature: (String) -> Unit,
     onUploadPhotoSignature: (Int) -> Unit
 ) {
     val strokes = remember { mutableStateListOf<List<Offset>>() }
@@ -245,7 +290,34 @@ fun SignaturePadDialog(
         onDismissRequest = onDismiss,
         title = { Text("Fill & Sign (Draw or Photo)", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (savedSignatures.isNotEmpty()) {
+                    Text("Saved Signatures (Tap to reuse)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        savedSignatures.take(3).forEach { item ->
+                            val bmp = remember(item.path) { BitmapFactory.decodeByteArray(item.pngBytes, 0, item.pngBytes.size) }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, Color.Gray, RoundedCornerShape(8.dp))
+                                    .clickable { onUseSavedSignature(item.pngBytes) }
+                            ) {
+                                if (bmp != null) {
+                                    Image(bitmap = bmp.asImageBitmap(), contentDescription = item.name, modifier = Modifier.fillMaxSize().padding(4.dp))
+                                }
+                                IconButton(
+                                    onClick = { onDeleteSavedSignature(item.path) },
+                                    modifier = Modifier.align(Alignment.TopEnd).size(20.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, "Delete", tint = AcroRed, modifier = Modifier.size(12.dp))
+                                }
+                            }
+                        }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -678,7 +750,7 @@ fun MeModeVaultDialog(
                         ) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Live Preview (${draftCfg.uiFontStyle.name})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(draftCfg.accentColorArgb))
-                                Text(if (draftCfg.oneHandedBottomBar) "One-Handed Bottom Toolbar Active" else "Standard Top & Bottom Bars", fontSize = 10.sp)
+                                Text("All-Top Toolbar Active (Zero Bottom UI)", fontSize = 10.sp)
                             }
                         }
                         Text("Accent Color", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -753,28 +825,58 @@ fun MeModeVaultDialog(
 
 @Composable
 fun StampPickerDialog(onDismiss: () -> Unit, onSelect: (String, Int) -> Unit) {
+    val today = remember { java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.US).format(java.util.Date()) }
+    var includeDate by remember { mutableStateOf(true) }
+    var customText by remember { mutableStateOf("") }
     val stamps = listOf(
         "APPROVED" to 0xFF16A34A.toInt(), "CONFIDENTIAL" to 0xFFDC2626.toInt(),
         "DRAFT" to 0xFFD97706.toInt(), "REVIEWED" to 0xFF2563EB.toInt(),
-        "FINAL" to 0xFF9333EA.toInt(), "PAID" to 0xFF059669.toInt()
+        "RECEIVED" to 0xFF9333EA.toInt(), "PAID" to 0xFF059669.toInt()
     )
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Choose Stamp", fontWeight = FontWeight.Bold) },
+        title = { Text("Stamps & Auto-Date Seals", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("Include Today's Date ($today)", fontSize = 12.sp)
+                    Switch(checked = includeDate, onCheckedChange = { includeDate = it })
+                }
                 stamps.chunked(2).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         row.forEach { (label, argb) ->
-                            OutlinedButton(onClick = { onSelect(label, argb) }, modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val finalText = if (includeDate) "$label - $today" else label
+                                    onSelect(finalText, argb)
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Text(label, color = Color(argb), fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
                             }
                         }
                     }
                 }
+                OutlinedTextField(
+                    value = customText,
+                    onValueChange = { customText = it },
+                    label = { Text("Custom / Hanko / Company Seal Text", fontSize = 11.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            if (customText.isNotBlank()) {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                    onClick = {
+                        val finalText = if (includeDate) "${customText.trim()} - $today" else customText.trim()
+                        onSelect(finalText, 0xFFDC2626.toInt())
+                    }
+                ) { Text("Use Custom Stamp") }
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }
@@ -1024,26 +1126,64 @@ fun OnlineAiDialog(
 }
 
 @Composable
-fun CompressPdfDialog(onDismiss: () -> Unit, onCompress: (CompressionLevel) -> Unit) {
+fun CompressPdfDialog(
+    onDismiss: () -> Unit,
+    onCompress: (CompressionLevel) -> Unit,
+    onCompressTargetKb: (Int) -> Unit
+) {
+    var useTargetKb by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(CompressionLevel.MEDIUM) }
+    var targetKbInput by remember { mutableStateOf("200") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Compress PDF Size", fontWeight = FontWeight.Bold) },
+        title = { Text("Compress PDF / Exact KB", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Reduce PDF file size for fast sharing on WhatsApp or email:", fontSize = 12.sp)
-                CompressionLevel.entries.forEach { lvl ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { selected = lvl }.padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = selected == lvl, onClick = { selected = lvl })
-                        Text(lvl.label, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(selected = !useTargetKb, onClick = { useTargetKb = false }, label = { Text("Quality Presets", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                    FilterChip(selected = useTargetKb, onClick = { useTargetKb = true }, label = { Text("Exact KB Limit", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                }
+                if (!useTargetKb) {
+                    Text("Reduce PDF file size for fast sharing on WhatsApp or email:", fontSize = 12.sp)
+                    CompressionLevel.entries.forEach { lvl ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { selected = lvl }.padding(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selected == lvl, onClick = { selected = lvl })
+                            Text(lvl.label, fontSize = 13.sp)
+                        }
                     }
+                } else {
+                    Text("Auto-fit PDF under an exact upload portal limit (Exam, Govt, Job, Visa):", fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(100, 200, 500, 1024).forEach { kb ->
+                            FilterChip(
+                                selected = targetKbInput == kb.toString(),
+                                onClick = { targetKbInput = kb.toString() },
+                                label = { Text(if (kb >= 1024) "1 MB" else "${kb}KB", fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = targetKbInput,
+                        onValueChange = { s -> targetKbInput = s.filter { it.isDigit() } },
+                        label = { Text("Custom Target Size (KB)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         },
-        confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { onCompress(selected) }) { Text("Compress & Save") } },
+        confirmButton = {
+            Button(
+                colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                onClick = {
+                    if (useTargetKb) onCompressTargetKb((targetKbInput.toIntOrNull() ?: 200).coerceAtLeast(30))
+                    else onCompress(selected)
+                }
+            ) { Text("Compress & Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
@@ -1324,6 +1464,243 @@ fun TranslatePickerDialog(
                 ) { Text("Translate & Read") }
             }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+
+@Composable
+fun UnlockPdfDialog(onDismiss: () -> Unit, onUnlock: (String) -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Unlock / Remove PDF Password", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Enter the current password once (e.g., e-Aadhaar, bank statement, or payslip) to save a permanent unlocked copy offline:", fontSize = 12.sp)
+                OutlinedTextField(
+                    value = pw,
+                    onValueChange = { pw = it },
+                    label = { Text("Current PDF Password") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(colors = ButtonDefaults.buttonColors(containerColor = AcroRed), onClick = { onUnlock(pw) }) {
+                Text("Unlock & Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+fun PrivacyScrubberDialog(
+    matches: List<PiiMatch>,
+    onDismiss: () -> Unit,
+    onRedactAllPii: () -> Unit,
+    onScrubMetadata: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.PrivacyTip, contentDescription = null, tint = AcroRed)
+                Text("Privacy & PII Scrubber", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Text("100% offline privacy scan on the current page (emails, phones, PAN, Aadhaar, SSN, cards, IBAN):", fontSize = 12.sp)
+                if (matches.isEmpty()) {
+                    Text("No sensitive PII detected on this page.", fontSize = 12.sp, color = Color(0xFF34D399), fontWeight = FontWeight.SemiBold)
+                } else {
+                    matches.take(10).forEach { m ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.Gray.copy(alpha = 0.12f)).padding(8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(m.category, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AcroRed)
+                            Text(m.maskedPreview, fontSize = 12.sp)
+                        }
+                    }
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                        onClick = onRedactAllPii,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Redact All ${matches.size} Detected Item(s)") }
+                }
+                HorizontalDivider()
+                OutlinedButton(onClick = onScrubMetadata, modifier = Modifier.fillMaxWidth()) {
+                    Text("Strip Hidden Metadata & Save Clean PDF", fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+@Composable
+fun StudyNotesDialog(
+    summary: String,
+    noteLinks: List<StudyNoteLink>,
+    flashcards: List<FlashcardItem>,
+    readingStats: ReadingStats,
+    onJumpToPage: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var tab by remember { mutableStateOf(0) } // 0=Notebook, 1=Flashcards, 2=Export
+    val haptic = LocalHapticFeedback.current
+    var cardIndex by remember { mutableStateOf(0) }
+    var reviewedCount by remember { mutableStateOf(0) }
+    var showAnswer by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Study Hub", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Surface(color = Color(0xFFEA580C).copy(alpha = 0.2f), shape = RoundedCornerShape(8.dp)) {
+                    Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Default.LocalFireDepartment, null, tint = Color(0xFFFB923C), modifier = Modifier.size(14.dp))
+                        Text("${readingStats.streakDays}d · ${readingStats.totalPagesRead}p", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFB923C))
+                    }
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Notebook", fontSize = 10.sp) }, modifier = Modifier.weight(1f))
+                    FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Quiz (${flashcards.size})", fontSize = 10.sp) }, modifier = Modifier.weight(1f))
+                    FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Export", fontSize = 10.sp) }, modifier = Modifier.weight(1f))
+                }
+                when (tab) {
+                    0 -> {
+                        if (noteLinks.isEmpty()) {
+                            Text("Highlight text, add sticky notes, or bookmark pages—every item appears here with one-tap Jump-to-Page links.", fontSize = 12.sp, color = Color.Gray)
+                        } else {
+                            noteLinks.forEach { item ->
+                                Surface(
+                                    color = Color.Gray.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth().clickable { onJumpToPage(item.pageIndex) }
+                                ) {
+                                    Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("${item.kind} · Page ${item.pageIndex + 1}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AcroRed)
+                                            Text(item.text, fontSize = 12.sp, maxLines = 3)
+                                        }
+                                        Icon(Icons.Default.ArrowForward, "Jump", tint = AcroRed, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    1 -> {
+                        if (flashcards.isEmpty()) {
+                            Text("Open any readable PDF page or add bookmarks/notes to auto-generate active-recall flashcards.", fontSize = 12.sp, color = Color.Gray)
+                        } else {
+                            val safeIdx = cardIndex.coerceIn(0, flashcards.lastIndex)
+                            val card = flashcards[safeIdx]
+                            if (reviewedCount >= flashcards.size) {
+                                Surface(color = Color(0xFF059669).copy(alpha = 0.18f), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Text("Quiz Complete! Reviewed all ${flashcards.size} card(s).", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(8.dp))
+                                }
+                            }
+                            Surface(
+                                color = Color(0xFF1E3A8A).copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF3B82F6), RoundedCornerShape(12.dp)).clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showAnswer = !showAnswer
+                                }
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Card ${safeIdx + 1} / ${flashcards.size}  ·  Page ${card.pageIndex + 1}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF60A5FA))
+                                    Text(card.prompt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    if (showAnswer) {
+                                        HorizontalDivider()
+                                        Text(card.answer, fontSize = 12.sp)
+                                    } else {
+                                        Text("Tap card to reveal answer", fontSize = 11.sp, color = Color.Gray)
+                                    }
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton(onClick = { onJumpToPage(card.pageIndex) }) { Text("Jump to Page ${card.pageIndex + 1}", fontSize = 11.sp) }
+                                Button(
+                                    colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        reviewedCount += 1
+                                        cardIndex = (safeIdx + 1) % flashcards.size
+                                        showAnswer = false
+                                    }
+                                ) { Text("Next Card", fontSize = 11.sp) }
+                            }
+                        }
+                    }
+                    else -> {
+                        OutlinedTextField(
+                            value = summary,
+                            onValueChange = {},
+                            readOnly = true,
+                            modifier = Modifier.fillMaxWidth().height(230.dp),
+                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { PdfEngine.shareText(context, summary, "Share Study Notes") }) { Text("Share") }
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AcroRed),
+                    onClick = { clipboard.setText(AnnotatedString(summary)); onDismiss() }
+                ) { Text("Copy") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+@Composable
+fun QuickRecipesDialog(
+    onDismiss: () -> Unit,
+    onPortal200Kb: () -> Unit,
+    onPortal100Kb: () -> Unit,
+    onScrubAndShare: () -> Unit,
+    onScanSearchable: () -> Unit,
+    onUnlockPdf: () -> Unit,
+    onTranslateRead: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFFFB923C))
+                Text("Smart Quick Recipes", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Text("One-tap workflows for everyday document tasks:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f))
+                ToolSheetRow(Icons.Default.Compress, "Portal Ready (< 200 KB)", "Auto-fit PDF under 200 KB for DigiLocker / job portals", onPortal200Kb)
+                ToolSheetRow(Icons.Default.Compress, "Strict Exam Limit (< 100 KB)", "Auto-fit PDF under 100 KB for govt & exam uploads", onPortal100Kb)
+                ToolSheetRow(Icons.Default.PrivacyTip, "Scrub PII + Metadata & Share", "Auto-redact sensitive data, strip metadata & share now", onScrubAndShare)
+                ToolSheetRow(Icons.Default.CameraAlt, "Scan to Searchable PDF", "Camera/gallery scan with invisible OCR text layer", onScanSearchable)
+                ToolSheetRow(Icons.Default.LockOpen, "Unlock Password-Protected PDF", "Remove password from e-Aadhaar / bank statements", onUnlockPdf)
+                ToolSheetRow(Icons.Default.Translate, "Translate & Read Aloud", "Read directly in 9 languages with offline packs", onTranslateRead)
+            }
+        },
+        confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }

@@ -29,6 +29,7 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
+import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import com.tom_roush.pdfbox.util.Matrix as PdfMatrix
@@ -43,64 +44,259 @@ object PdfEngine {
     fun createSamplePdf(outputFile: File) {
         val doc = android.graphics.pdf.PdfDocument()
         try {
-            val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE; textSize = 22f; isFakeBoldText = true
+            val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, 1).create())
+            val c = page.canvas
+
+            // Warm ceremonial parchment background
+            val bgPaint = android.graphics.Paint().apply { color = Color.rgb(251, 247, 236) }
+            c.drawRect(0f, 0f, 612f, 792f, bgPaint)
+
+            // Outer ornate frame (Deep Navy + Gold + Tricolor top/bottom accents)
+            val navyBorder = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                color = Color.rgb(15, 29, 64)
+                strokeWidth = 3.5f
             }
-            val subPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(215, 220, 228); textSize = 11f
+            val goldBorder = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                color = Color.rgb(196, 148, 42)
+                strokeWidth = 1.6f
             }
-            val headingPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(30, 34, 42); textSize = 16f; isFakeBoldText = true
+            c.drawRect(28f, 28f, 584f, 764f, navyBorder)
+            c.drawRect(36f, 36f, 576f, 756f, goldBorder)
+
+            // Subtle tricolor accent ribbon at top & bottom inside border
+            val saffronPaint = android.graphics.Paint().apply { color = Color.rgb(255, 153, 51) }
+            val whitePaint = android.graphics.Paint().apply { color = Color.WHITE }
+            val greenPaint = android.graphics.Paint().apply { color = Color.rgb(19, 136, 8) }
+            c.drawRect(56f, 54f, 224f, 59f, saffronPaint)
+            c.drawRect(224f, 54f, 388f, 59f, whitePaint)
+            c.drawRect(388f, 54f, 556f, 59f, greenPaint)
+
+            val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            val serifReg = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+            val serifItalic = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+
+            val superTitlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(15, 29, 64)
+                textSize = 16f
+                typeface = serifBold
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            val preambleTitlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(156, 108, 22)
+                textSize = 26f
+                typeface = serifBold
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            val bodyBoldPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(18, 24, 38)
+                textSize = 14f
+                typeface = serifBold
+                textAlign = android.graphics.Paint.Align.CENTER
             }
             val bodyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(55, 62, 74); textSize = 11f
+                color = Color.rgb(34, 40, 52)
+                textSize = 13.5f
+                typeface = serifReg
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            val pillarPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(15, 29, 64)
+                textSize = 14.5f
+                typeface = serifBold
+                textAlign = android.graphics.Paint.Align.CENTER
             }
             val footerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(120, 125, 135); textSize = 9f
-            }
-            val fillPaint = android.graphics.Paint()
-            val strokePaint = android.graphics.Paint().apply {
-                style = android.graphics.Paint.Style.STROKE
-                color = Color.rgb(180, 186, 196)
-                strokeWidth = 1.2f
+                color = Color.rgb(110, 116, 128)
+                textSize = 9.5f
+                typeface = serifItalic
+                textAlign = android.graphics.Paint.Align.CENTER
             }
 
-            val p1 = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, 1).create())
-            val c1 = p1.canvas
-            fillPaint.color = Color.rgb(15, 29, 64); c1.drawRect(0f, 0f, 612f, 102f, fillPaint)
-            fillPaint.color = Color.rgb(225, 37, 27); c1.drawRect(0f, 102f, 612f, 108f, fillPaint)
-            c1.drawText("DOCCRAFT", 48f, 52f, titlePaint)
-            c1.drawText("Free Android PDF Reader, Liquid Mode & Protected Editor", 48f, 78f, subPaint)
-            c1.drawText("Welcome to Safe Reader Mode", 48f, 152f, headingPaint)
+            val cx = 306f
+            c.drawText("THE CONSTITUTION OF INDIA", cx, 96f, superTitlePaint)
+            c.drawText("PREAMBLE", cx, 134f, preambleTitlePaint)
+            c.drawLine(176f, 148f, 436f, 148f, goldBorder)
 
-            val items = listOf(
-                "1. Safe Reader Mode: Tap words to select & copy text, pinch-to-zoom, or use Liquid Mode.",
-                "2. Liquid Mode: Reflows any PDF into clean mobile text with adjustable A-/A+ font sizes.",
-                "3. Protected Edit Mode: Tap Edit PDF (with optional 4-digit PIN & Biometrics) to unlock edits.",
-                "4. Photo Signature: Upload a photo of your signature on paper to extract clean transparent ink.",
-                "5. Full Markup: Highlight, Underline, Freehand Draw, Text Boxes, Sticky Notes & Redact.",
-                "6. Organize, Merge & Split: Reorder, rotate, delete, combine PDFs, or extract pages.",
-                "7. Watermark, Page Numbers, Text-to-Speech & Native Android Print — 100% Free Forever."
+            var y = 192f
+            c.drawText("WE, THE PEOPLE OF INDIA,", cx, y, bodyBoldPaint); y += 26f
+            c.drawText("having solemnly resolved to constitute India into a", cx, y, bodyPaint); y += 28f
+            c.drawText("SOVEREIGN SOCIALIST SECULAR", cx, y, pillarPaint); y += 24f
+            c.drawText("DEMOCRATIC REPUBLIC", cx, y, pillarPaint); y += 26f
+            c.drawText("and to secure to all its citizens:", cx, y, bodyPaint); y += 38f
+
+            c.drawText("JUSTICE,", cx, y, pillarPaint); y += 22f
+            c.drawText("social, economic and political;", cx, y, bodyPaint); y += 34f
+
+            c.drawText("LIBERTY", cx, y, pillarPaint); y += 22f
+            c.drawText("of thought, expression, belief, faith and worship;", cx, y, bodyPaint); y += 34f
+
+            c.drawText("EQUALITY", cx, y, pillarPaint); y += 22f
+            c.drawText("of status and of opportunity;", cx, y, bodyPaint); y += 22f
+            c.drawText("and to promote among them all", cx, y, bodyPaint); y += 34f
+
+            c.drawText("FRATERNITY", cx, y, pillarPaint); y += 22f
+            c.drawText("assuring the dignity of the individual and the", cx, y, bodyPaint); y += 22f
+            c.drawText("unity and integrity of the Nation;", cx, y, bodyPaint); y += 42f
+
+            c.drawText("IN OUR CONSTITUENT ASSEMBLY", cx, y, bodyBoldPaint); y += 24f
+            c.drawText("this twenty-sixth day of November, 1949, do", cx, y, bodyPaint); y += 24f
+            c.drawText("HEREBY ADOPT, ENACT AND GIVE TO OURSELVES", cx, y, bodyBoldPaint); y += 24f
+            c.drawText("THIS CONSTITUTION.", cx, y, bodyBoldPaint)
+
+            c.drawLine(156f, 708f, 456f, 708f, goldBorder)
+            c.drawText("Page 1 of 4  ·  DocCraft  ·  The Constitution of India (Preamble)", cx, 734f, footerPaint)
+            doc.finishPage(page)
+
+            // PAGE 2: Fundamental Rights (Part III, Articles 12-35)
+            val page2 = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, 2).create())
+            val c2 = page2.canvas
+            c2.drawRect(0f, 0f, 612f, 792f, bgPaint)
+            c2.drawRect(28f, 28f, 584f, 764f, navyBorder)
+            c2.drawRect(36f, 36f, 576f, 756f, goldBorder)
+            c2.drawRect(56f, 54f, 224f, 59f, saffronPaint)
+            c2.drawRect(224f, 54f, 388f, 59f, whitePaint)
+            c2.drawRect(388f, 54f, 556f, 59f, greenPaint)
+
+            c2.drawText("THE CONSTITUTION OF INDIA  ·  PART III", cx, 92f, superTitlePaint)
+            c2.drawText("FUNDAMENTAL RIGHTS", cx, 126f, preambleTitlePaint)
+            c2.drawLine(146f, 140f, 466f, 140f, goldBorder)
+
+            val leftTitlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(15, 29, 64)
+                textSize = 12.5f
+                typeface = serifBold
+                textAlign = android.graphics.Paint.Align.LEFT
+            }
+            val leftBodyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(42, 48, 60)
+                textSize = 10.5f
+                typeface = serifReg
+                textAlign = android.graphics.Paint.Align.LEFT
+            }
+
+            val rights = listOf(
+                Triple("1. Right to Equality (Articles 14 - 18)",
+                    "Equality before law and equal protection of laws; no discrimination on religion,",
+                    "race, caste, sex, or place of birth; equal opportunity & abolition of untouchability."),
+                Triple("2. Right to Freedom (Articles 19 - 22)",
+                    "Freedom of speech & expression, peaceful assembly, movement, residence, and",
+                    "profession; protection of life & personal liberty (Art. 21) and Education (Art. 21A)."),
+                Triple("3. Right against Exploitation (Articles 23 - 24)",
+                    "Prohibition of human trafficking and forced labour (begar); bans employment",
+                    "of children below 14 years in factories, mines, or any hazardous occupations."),
+                Triple("4. Right to Freedom of Religion (Articles 25 - 28)",
+                    "Freedom of conscience and the right to freely profess, practice, and propagate",
+                    "any religion, along with the freedom to manage religious affairs and institutions."),
+                Triple("5. Cultural and Educational Rights (Articles 29 - 30)",
+                    "Protection of distinct language, script, and culture of all sections of citizens,",
+                    "and the right of minorities to establish and administer educational institutions."),
+                Triple("6. Right to Constitutional Remedies (Article 32)",
+                    "Right to move the Supreme Court directly to enforce Fundamental Rights via",
+                    "writs (Habeas Corpus, Mandamus, Prohibition, Quo Warranto, and Certiorari).")
             )
-            items.forEachIndexed { idx, line ->
-                c1.drawText(line, 48f, 192f + idx * 28f, bodyPaint)
-            }
-            c1.drawText("Page 1 - DocCraft Sample", 48f, 755f, footerPaint)
-            doc.finishPage(p1)
 
-            val p2 = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, 2).create())
-            val c2 = p2.canvas
-            c2.drawText("SAMPLE APPROVAL & SIGN-OFF FORM", 48f, 64f, headingPaint)
-            fillPaint.color = Color.rgb(225, 37, 27); c2.drawRect(48f, 74f, 564f, 77f, fillPaint)
-            c2.drawText("Enter Edit Mode to fill fields, place stamps, redact text, or upload your signature photo.", 48f, 104f, bodyPaint)
-            listOf("Full Name:" to 160f, "Department:" to 215f, "Reference ID:" to 270f).forEach { (label, y) ->
-                c2.drawText(label, 48f, y + 18f, bodyPaint)
-                c2.drawRect(180f, y, 564f, y + 28f, strokePaint)
+            var y2 = 176f
+            rights.forEach { (heading, line1, line2) ->
+                c2.drawText(heading, 56f, y2, leftTitlePaint)
+                c2.drawText(line1, 68f, y2 + 18f, leftBodyPaint)
+                c2.drawText(line2, 68f, y2 + 34f, leftBodyPaint)
+                c2.drawLine(56f, y2 + 48f, 556f, y2 + 48f, goldBorder)
+                y2 += 84f
             }
-            c2.drawText("Signature:", 48f, 360f, bodyPaint)
-            c2.drawRect(48f, 375f, 348f, 465f, strokePaint)
-            c2.drawText("Page 2 - DocCraft Sample", 48f, 755f, footerPaint)
-            doc.finishPage(p2)
+
+            c2.drawText("Page 2 of 4  ·  DocCraft  ·  Fundamental Rights (Part III)", cx, 734f, footerPaint)
+            doc.finishPage(page2)
+
+            // PAGE 3: Fundamental Duties (Part IVA, Article 51A)
+            val page3 = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, 3).create())
+            val c3 = page3.canvas
+            c3.drawRect(0f, 0f, 612f, 792f, bgPaint)
+            c3.drawRect(28f, 28f, 584f, 764f, navyBorder)
+            c3.drawRect(36f, 36f, 576f, 756f, goldBorder)
+            c3.drawRect(56f, 54f, 224f, 59f, saffronPaint)
+            c3.drawRect(224f, 54f, 388f, 59f, whitePaint)
+            c3.drawRect(388f, 54f, 556f, 59f, greenPaint)
+
+            c3.drawText("THE CONSTITUTION OF INDIA  ·  ARTICLE 51A", cx, 92f, superTitlePaint)
+            c3.drawText("FUNDAMENTAL DUTIES", cx, 126f, preambleTitlePaint)
+            c3.drawLine(146f, 140f, 466f, 140f, goldBorder)
+
+            val duties = listOf(
+                "1. Abide by the Constitution and respect its ideals, institutions, the National Flag & National Anthem.",
+                "2. Cherish and follow the noble ideals that inspired our national struggle for freedom.",
+                "3. Uphold and protect the sovereignty, unity, and integrity of India.",
+                "4. Defend the country and render national service when called upon to do so.",
+                "5. Promote harmony and common brotherhood; renounce practices derogatory to the dignity of women.",
+                "6. Value and preserve the rich heritage of our composite culture.",
+                "7. Protect and improve the natural environment (forests, lakes, rivers, wildlife) with compassion.",
+                "8. Develop scientific temper, humanism, and the spirit of inquiry and reform.",
+                "9. Safeguard public property and abjure violence.",
+                "10. Strive towards excellence in all spheres of individual and collective activity.",
+                "11. Provide opportunities for education to children between the age of 6 and 14 years."
+            )
+            var y3 = 178f
+            duties.forEach { duty ->
+                if (duty.length > 76) {
+                    val splitAt = duty.lastIndexOf(' ', 76).takeIf { it > 20 } ?: 76
+                    c3.drawText(duty.substring(0, splitAt), 56f, y3, leftBodyPaint)
+                    c3.drawText("    " + duty.substring(splitAt).trim(), 56f, y3 + 15f, leftBodyPaint)
+                    y3 += 46f
+                } else {
+                    c3.drawText(duty, 56f, y3, leftBodyPaint)
+                    y3 += 36f
+                }
+            }
+            c3.drawText("Page 3 of 4  ·  DocCraft  ·  Fundamental Duties (Article 51A)", cx, 734f, footerPaint)
+            doc.finishPage(page3)
+
+            // PAGE 4: Warm Thank-You Note for Using DocCraft
+            val page4 = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, 4).create())
+            val c4 = page4.canvas
+            c4.drawRect(0f, 0f, 612f, 792f, bgPaint)
+            c4.drawRect(28f, 28f, 584f, 764f, navyBorder)
+            c4.drawRect(36f, 36f, 576f, 756f, goldBorder)
+            c4.drawRect(56f, 54f, 224f, 59f, saffronPaint)
+            c4.drawRect(224f, 54f, 388f, 59f, whitePaint)
+            c4.drawRect(388f, 54f, 556f, 59f, greenPaint)
+
+            c4.drawText("A NOTE OF GRATITUDE", cx, 118f, superTitlePaint)
+            c4.drawText("THANK YOU", cx, 166f, preambleTitlePaint)
+            c4.drawText("for choosing DocCraft", cx, 198f, bodyBoldPaint)
+            c4.drawLine(176f, 218f, 436f, 218f, goldBorder)
+
+            val noteLines = listOf(
+                "Thank you for welcoming DocCraft onto your device.",
+                "",
+                "DocCraft was crafted with a simple promise: your documents",
+                "belong to you—100% private, offline-first, ad-free, and",
+                "built to keep every essential tool cleanly at your fingertips.",
+                "",
+                "Whether you are reading, translating across 9 languages,",
+                "studying with flashcards, scanning crisp searchable pages,",
+                "unlocking statements, or signing important paperwork,",
+                "we hope DocCraft saves you time and brings calm clarity",
+                "to every single document you open.",
+                "",
+                "Keep reading. Keep learning. Keep creating."
+            )
+            var y4 = 266f
+            noteLines.forEach { ln ->
+                if (ln.isBlank()) {
+                    y4 += 16f
+                } else {
+                    val p = if (ln.startsWith("Keep reading")) pillarPaint else bodyPaint
+                    c4.drawText(ln, cx, y4, p)
+                    y4 += 26f
+                }
+            }
+
+            c4.drawLine(176f, 648f, 436f, 648f, goldBorder)
+            c4.drawText("With warmest regards,", cx, 678f, footerPaint)
+            c4.drawText("Team DocCraft", cx, 700f, bodyBoldPaint)
+            c4.drawText("Page 4 of 4  ·  DocCraft", cx, 734f, footerPaint)
+            doc.finishPage(page4)
 
             FileOutputStream(outputFile).use { fos -> doc.writeTo(fos) }
         } finally {
@@ -924,6 +1120,161 @@ object PdfEngine {
         }
     }
 
+    /**
+     * Unlocks a password-protected PDF (e.g., e-Aadhaar, bank statement, payslip, ITR)
+     * and saves a permanent password-free copy completely offline.
+     */
+    fun unlockPdfWithPassword(sourceFile: File, password: String, destFile: File) {
+        PDDocument.load(sourceFile, password).use { doc ->
+            doc.isAllSecurityToBeRemoved = true
+            doc.save(destFile)
+        }
+    }
+
+    /**
+     * Compresses a PDF to fit under an exact target size in KB (e.g., 100 KB, 200 KB, 500 KB, 1 MB)
+     * for government, exam, visa, and job upload portals.
+     */
+    fun compressPdfToTargetKb(sourceFile: File, targetKb: Int, destFile: File): Long {
+        val targetBytes = (targetKb.coerceAtLeast(30)).toLong() * 1024L
+        val presets = listOf(
+            1.6f to 80,
+            1.4f to 68,
+            1.2f to 56,
+            1.0f to 46,
+            0.85f to 38,
+            0.72f to 30,
+            0.60f to 24,
+            0.50f to 18
+        )
+        var bestFileSize = Long.MAX_VALUE
+        for ((scale, quality) in presets) {
+            val doc = android.graphics.pdf.PdfDocument()
+            try {
+                ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                    PdfRenderer(pfd).use { renderer ->
+                        for (i in 0 until renderer.pageCount) {
+                            val bmp = renderer.openPage(i).use { page ->
+                                val w = (page.width * scale).toInt().coerceAtLeast(80)
+                                val h = (page.height * scale).toInt().coerceAtLeast(80)
+                                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+                                    Canvas(it).drawColor(Color.WHITE)
+                                    page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                }
+                            }
+                            val baos = ByteArrayOutputStream()
+                            bmp.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                            bmp.recycle()
+                            val jpgBytes = baos.toByteArray()
+                            val jpgBmp = BitmapFactory.decodeByteArray(jpgBytes, 0, jpgBytes.size)
+                            val pInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, i + 1).create()
+                            val outPage = doc.startPage(pInfo)
+                            if (jpgBmp != null) {
+                                outPage.canvas.drawBitmap(jpgBmp, null, android.graphics.RectF(0f, 0f, 612f, 792f), null)
+                                jpgBmp.recycle()
+                            }
+                            doc.finishPage(outPage)
+                        }
+                    }
+                }
+                FileOutputStream(destFile).use { fos -> doc.writeTo(fos) }
+            } finally {
+                doc.close()
+            }
+            bestFileSize = destFile.length()
+            if (bestFileSize <= targetBytes) break
+        }
+        return bestFileSize
+    }
+
+    /**
+     * Strips all hidden PDF metadata (Author, Creator, Producer, Title, Subject, Keywords, Dates)
+     * for clean privacy-first sharing.
+     */
+    fun scrubPdfMetadata(sourceFile: File, destFile: File) {
+        PDDocument.load(sourceFile).use { doc ->
+            val info = doc.documentInformation
+            info.title = ""
+            info.author = ""
+            info.subject = ""
+            info.keywords = ""
+            info.creator = ""
+            info.producer = ""
+            info.creationDate = null
+            info.modificationDate = null
+            doc.save(destFile)
+        }
+    }
+
+    /**
+     * Offline regex scanner for sensitive PII (Email, Phone, PAN, Aadhaar, SSN, Card, IBAN)
+     * on extracted page words so users can redact them in one tap.
+     */
+    fun detectSensitivePii(pageIndex: Int, words: List<WordBox>): List<PiiMatch> {
+        val emailRegex = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
+        val panRegex = Regex("\\b[A-Z]{5}[0-9]{4}[A-Z]\\b")
+        val ssnRegex = Regex("\\b\\d{3}-\\d{2}-\\d{4}\\b")
+        val aadhaarFormattedRegex = Regex("^\\d{4}[-\\s]?\\d{4}[-\\s]?\\d{4}$")
+        val cardRegex = Regex("^\\d{13,19}$")
+        val intlPhoneRegex = Regex("^(\\+\\d{1,3}[-.\\s]?|\\d{2}[-.\\s])\\d{10}$")
+        val localPhoneRegex = Regex("^\\d{10}$")
+        val ibanRegex = Regex("\\b[A-Z]{2}\\d{2}[A-Z0-9]{11,30}\\b")
+
+        val results = mutableListOf<PiiMatch>()
+        words.forEach { w ->
+            val t = w.text.trim()
+            val digitsOnly = t.replace(Regex("[^0-9]"), "")
+            val cat = when {
+                emailRegex.matches(t) -> "Email"
+                panRegex.containsMatchIn(t) -> "PAN ID"
+                ssnRegex.containsMatchIn(t) -> "SSN"
+                ibanRegex.containsMatchIn(t) -> "IBAN"
+                intlPhoneRegex.matches(t) || localPhoneRegex.matches(t) -> "Phone"
+                aadhaarFormattedRegex.matches(t) && digitsOnly.length == 12 -> "Aadhaar / 12-Digit ID"
+                cardRegex.matches(digitsOnly) -> "Card Number"
+                else -> null
+            }
+            if (cat != null) {
+                val masked = if (t.length <= 4) "****" else t.take(2) + "****" + t.takeLast(2)
+                results.add(PiiMatch(cat, masked, pageIndex, w.x, w.y, w.width, w.height))
+            }
+        }
+        return results
+    }
+
+    /**
+     * Embeds an invisible searchable OCR text layer behind scanned pages using PDFBox
+     * so camera/gallery scans become searchable and copyable PDFs.
+     */
+    fun embedSearchableOcrLayer(sourcePdf: File, ocrTextByPage: List<String>, destPdf: File) {
+        PDDocument.load(sourcePdf).use { doc ->
+            val count = minOf(doc.numberOfPages, ocrTextByPage.size)
+            for (i in 0 until count) {
+                val raw = ocrTextByPage[i].trim()
+                if (raw.isEmpty()) continue
+                val page = doc.getPage(i)
+                val height = page.mediaBox.height
+                PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                    cs.beginText()
+                    cs.setRenderingMode(RenderingMode.NEITHER)
+                    cs.setFont(PDType1Font.HELVETICA, 10f)
+                    val lines = raw.split('\n').take(55)
+                    var y = height - 36f
+                    for (line in lines) {
+                        val safe = line.map { if (it.code in 32..126) it else ' ' }.joinToString("").take(95)
+                        if (safe.isNotBlank() && y > 24f) {
+                            cs.setTextMatrix(PdfMatrix.getTranslateInstance(28f, y))
+                            cs.showText(safe)
+                            y -= 13f
+                        }
+                    }
+                    cs.endText()
+                }
+            }
+            doc.save(destPdf)
+        }
+    }
+
     suspend fun scanQrOrBarcodeOffline(imageBytes: ByteArray): String = suspendCancellableCoroutine { cont ->
         val bmp = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
         if (bmp == null) { cont.resume("Could not decode image."); return@suspendCancellableCoroutine }
@@ -1112,7 +1463,7 @@ object PdfEngine {
                 )
             }
 
-            val paragraphs = clean.split(Regex("\n{2,}")).map { it.trim() }.filter { it.isNotEmpty() }
+            val paragraphs = clean.split(Regex("\\n{2,}")).map { it.trim() }.filter { it.isNotEmpty() }
             val chunks = mutableListOf<String>()
             for (para in paragraphs) {
                 if (para.length <= 900) {
@@ -1137,9 +1488,7 @@ object PdfEngine {
                 if (res.isFailure) return Result.failure(res.exceptionOrNull() ?: IllegalStateException("Translation failed"))
                 translatedParts.add(res.getOrDefault(""))
             }
-            Result.success(translatedParts.joinToString("
-
-"))
+            Result.success(translatedParts.joinToString("\n\n"))
         } catch (t: Throwable) {
             Result.failure(t)
         } finally {

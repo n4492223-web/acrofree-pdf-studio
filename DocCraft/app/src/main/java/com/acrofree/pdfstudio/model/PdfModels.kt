@@ -14,6 +14,7 @@ enum class AppTranslateLanguage(
     ENGLISH("en", "English", "English"),
     HINDI("hi", "Hindi", "हिन्दी"),
     URDU("ur", "Urdu", "اردو", isRtl = true),
+    ARABIC("ar", "Arabic", "العربية", isRtl = true),
     BENGALI("bn", "Bengali", "বাংলা"),
     MARATHI("mr", "Marathi", "मराठी"),
     FRENCH("fr", "French", "Français"),
@@ -137,7 +138,9 @@ data class HistoryEntry(
     val zoom: Float,
     val isLiquidMode: Boolean,
     val readingTheme: ReadingTheme,
-    val timestamp: Long
+    val timestamp: Long,
+    val totalPages: Int = 1,
+    val isFavorite: Boolean = false
 )
 
 data class VaultFileItem(
@@ -145,6 +148,41 @@ data class VaultFileItem(
     val path: String,
     val sizeBytes: Long,
     val lastModified: Long
+)
+
+data class SavedSignatureItem(
+    val name: String,
+    val path: String,
+    val pngBytes: ByteArray
+)
+
+data class PiiMatch(
+    val category: String,
+    val maskedPreview: String,
+    val pageIndex: Int,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float
+)
+
+data class ReadingStats(
+    val streakDays: Int = 1,
+    val totalPagesRead: Int = 0,
+    val lastReadEpochDay: Long = 0L
+)
+
+data class StudyNoteLink(
+    val id: String = UUID.randomUUID().toString(),
+    val pageIndex: Int,
+    val kind: String,
+    val text: String
+)
+
+data class FlashcardItem(
+    val pageIndex: Int,
+    val prompt: String,
+    val answer: String
 )
 
 data class MeModeConfig(
@@ -193,7 +231,7 @@ data class CaptureDraft(
 )
 
 data class PdfUiState(
-    val fileName: String = "DocCraft_Welcome_Guide.pdf",
+    val fileName: String = "DocCraft_Constitution_and_Welcome.pdf",
     val currentSourcePath: String = "",
     val isCurrentVaultFile: Boolean = false,
     val fileSizeBytes: Long = 0L,
@@ -258,5 +296,12 @@ data class PdfUiState(
     val isTranslatingPage: Boolean = false,
     val translateError: String? = null,
     val downloadedLanguageCodes: Set<String> = emptySet(),
-    val downloadingLanguageCodes: Set<String> = emptySet()
+    val downloadingLanguageCodes: Set<String> = emptySet(),
+    val savedSignatures: List<SavedSignatureItem> = emptyList(),
+    val isReadingRulerEnabled: Boolean = false,
+    val isGestureModeEnabled: Boolean = false,
+    val isToolbarCollapsed: Boolean = false,
+    val ttsSpeechRate: Float = 1.0f,
+    val readingStats: ReadingStats = ReadingStats(),
+    val detectedPiiMatches: List<PiiMatch> = emptyList()
 )

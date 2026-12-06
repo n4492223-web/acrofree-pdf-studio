@@ -66,6 +66,8 @@ class MainActivity : FragmentActivity() {
             var pendingSplitRange by remember { mutableStateOf("1") }
             var pendingCompressLevel by remember { mutableStateOf(com.acrofree.pdfstudio.model.CompressionLevel.MEDIUM) }
             var pendingProtectPassword by remember { mutableStateOf("") }
+            var pendingUnlockPassword by remember { mutableStateOf("") }
+            var pendingTargetKb by remember { mutableStateOf<Int?>(null) }
             var pendingQrCamUri by remember { mutableStateOf<Uri?>(null) }
             var pendingSigInkArgb by remember { mutableStateOf(0xFF111827.toInt()) }
             var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -79,8 +81,16 @@ class MainActivity : FragmentActivity() {
             val galleryScanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> uris.forEach { viewModel.addPhotoDraftFromUri(it) } }
             val cameraScanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) pendingCameraUri?.let { viewModel.addPhotoDraftFromUri(it) } }
             val vaultImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> suppressAutoLockForPicker = false; uri?.let { viewModel.importPdfToVault(it) } }
-            val compressSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.compressCurrentPdfToUri(pendingCompressLevel, it) } }
+            val compressSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+                uri?.let {
+                    val kb = pendingTargetKb
+                    if (kb != null) viewModel.compressCurrentPdfToTargetKbUri(kb, it)
+                    else viewModel.compressCurrentPdfToUri(pendingCompressLevel, it)
+                }
+            }
             val protectSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.protectCurrentPdfToUri(pendingProtectPassword, it) } }
+            val unlockSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.unlockCurrentPdfToUri(pendingUnlockPassword, it) } }
+            val scrubSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> uri?.let { viewModel.scrubMetadataToUri(it) } }
             val qrGalleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { viewModel.scanQrFromUri(it) } }
             val qrCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) pendingQrCamUri?.let { viewModel.scanQrFromUri(it) } }
             val vaultBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> suppressAutoLockForPicker = false; uri?.let { viewModel.backupVaultToUri(it) } }
@@ -104,8 +114,11 @@ class MainActivity : FragmentActivity() {
                     },
                     onImportToVaultClick = { suppressAutoLockForPicker = true; vaultImportLauncher.launch(arrayOf("application/pdf")) },
                     onOpenAnyPdfInMeModeClick = { suppressAutoLockForPicker = true; openPdfLauncher.launch(arrayOf("application/pdf")) },
-                    onCompressPdfReady = { lvl -> pendingCompressLevel = lvl; compressSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_compressed.pdf") },
+                    onCompressPdfReady = { lvl -> pendingTargetKb = null; pendingCompressLevel = lvl; compressSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_compressed.pdf") },
+                    onCompressTargetKbReady = { kb -> pendingTargetKb = kb; compressSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_${kb}kb.pdf") },
                     onProtectPdfReady = { pw -> pendingProtectPassword = pw; protectSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_protected.pdf") },
+                    onUnlockPdfReady = { pw -> pendingUnlockPassword = pw; unlockSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_unlocked.pdf") },
+                    onScrubMetadataReady = { scrubSaveLauncher.launch(state.fileName.removeSuffix(".pdf") + "_clean.pdf") },
                     onPickQrGalleryClick = { qrGalleryLauncher.launch("image/*") },
                     onBackupVaultClick = { suppressAutoLockForPicker = true; vaultBackupLauncher.launch("DocCraft_BOSS_Vault_Backup.zip") },
                     onTakeQrCameraClick = {

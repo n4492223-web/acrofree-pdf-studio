@@ -11,6 +11,49 @@ import java.io.FileOutputStream
 class VaultAndHistoryManager(private val context: Context) {
     private val prefs = context.getSharedPreferences("acrofree_vault_history", Context.MODE_PRIVATE)
     private val vaultDir = File(context.filesDir, "private_vault").apply { mkdirs() }
+    private val sigDir = File(context.filesDir, "saved_signatures").apply { mkdirs() }
+
+    fun getSavedSignatures(): List<SavedSignatureItem> {
+        return (sigDir.listFiles() ?: emptyArray())
+            .filter { it.isFile && it.name.endsWith(".png", ignoreCase = true) }
+            .sortedByDescending { it.lastModified() }
+            .mapNotNull { f ->
+                runCatching { SavedSignatureItem(name = f.nameWithoutExtension, path = f.absolutePath, pngBytes = f.readBytes()) }.getOrNull()
+            }
+    }
+
+    fun saveSignature(label: String, pngBytes: ByteArray): File {
+        val safe = label.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "sig" }
+        val file = File(sigDir, "${safe}_${System.currentTimeMillis()}.png")
+        FileOutputStream(file).use { it.write(pngBytes) }
+        return file
+    }
+
+    fun deleteSavedSignature(path: String): Boolean = File(path).delete()
+
+    fun loadReadingStats(): ReadingStats {
+        val streak = prefs.getInt("reading_streak_days", 1).coerceAtLeast(1)
+        val total = prefs.getInt("total_pages_read", 0).coerceAtLeast(0)
+        val lastDay = prefs.getLong("last_read_epoch_day", 0L)
+        return ReadingStats(streakDays = streak, totalPagesRead = total, lastReadEpochDay = lastDay)
+    }
+
+    fun recordPageRead(todayEpochDay: Long = java.time.LocalDate.now().toEpochDay()): ReadingStats {
+        val cur = loadReadingStats()
+        val newStreak = when {
+            cur.lastReadEpochDay == 0L -> 1
+            cur.lastReadEpochDay == todayEpochDay -> cur.streakDays
+            cur.lastReadEpochDay == todayEpochDay - 1L -> cur.streakDays + 1
+            else -> 1
+        }
+        val newTotal = cur.totalPagesRead + 1
+        prefs.edit()
+            .putInt("reading_streak_days", newStreak)
+            .putInt("total_pages_read", newTotal)
+            .putLong("last_read_epoch_day", todayEpochDay)
+            .apply()
+        return ReadingStats(streakDays = newStreak, totalPagesRead = newTotal, lastReadEpochDay = todayEpochDay)
+    }
 
     fun getVaultDir(): File = vaultDir
 
@@ -36,8 +79,10 @@ class VaultAndHistoryManager(private val context: Context) {
 
     fun saveHistoryEntry(isMeMode: Boolean, entry: HistoryEntry) {
         val key = if (isMeMode) "me_history" else "normal_history"
+        val existing = getHistory(isMeMode).find { it.sourcePath == entry.sourcePath }
+        val merged = entry.copy(isFavorite = existing?.isFavorite ?: entry.isFavorite)
         val current = getHistory(isMeMode).filterNot { it.sourcePath == entry.sourcePath }.toMutableList()
-        current.add(0, entry)
+        current.add(0, merged)
         val trimmed = current.take(20)
         val arr = JSONArray()
         trimmed.forEach { h ->
@@ -50,6 +95,8 @@ class VaultAndHistoryManager(private val context: Context) {
                 put("isLiquidMode", h.isLiquidMode)
                 put("readingTheme", h.readingTheme.name)
                 put("timestamp", h.timestamp)
+                put("totalPages", h.totalPages)
+                put("isFavorite", h.isFavorite)
             })
         }
         prefs.edit().putString(key, arr.toString()).apply()
@@ -72,12 +119,37 @@ class VaultAndHistoryManager(private val context: Context) {
                             zoom = o.optDouble("zoom", 1.0).toFloat(),
                             isLiquidMode = o.optBoolean("isLiquidMode", false),
                             readingTheme = runCatching { ReadingTheme.valueOf(o.optString("readingTheme", "NORMAL")) }.getOrDefault(ReadingTheme.NORMAL),
-                            timestamp = o.optLong("timestamp", 0L)
+                            timestamp = o.optLong("timestamp", 0L),
+                            totalPages = o.optInt("totalPages", 1).coerceAtLeast(1),
+                            isFavorite = o.optBoolean("isFavorite", false)
                         )
                     )
                 }
             }
         }.getOrDefault(emptyList())
+    }
+
+    fun toggleFavoriteHistory(isMeMode: Boolean, sourcePath: String) {
+        val key = if (isMeMode) "me_history" else "normal_history"
+        val updated = getHistory(isMeMode).map { h ->
+            if (h.sourcePath == sourcePath) h.copy(isFavorite = !h.isFavorite) else h
+        }
+        val arr = JSONArray()
+        updated.forEach { h ->
+            arr.put(JSONObject().apply {
+                put("name", h.name)
+                put("sourcePath", h.sourcePath)
+                put("isVaultFile", h.isVaultFile)
+                put("lastPage", h.lastPage)
+                put("zoom", h.zoom.toDouble())
+                put("isLiquidMode", h.isLiquidMode)
+                put("readingTheme", h.readingTheme.name)
+                put("timestamp", h.timestamp)
+                put("totalPages", h.totalPages)
+                put("isFavorite", h.isFavorite)
+            })
+        }
+        prefs.edit().putString(key, arr.toString()).apply()
     }
 
     fun saveMeConfig(cfg: MeModeConfig) {

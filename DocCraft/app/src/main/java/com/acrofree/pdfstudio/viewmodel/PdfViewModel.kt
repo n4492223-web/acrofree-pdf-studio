@@ -48,7 +48,9 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
             geminiApiKey = vaultHistory.loadMeConfig().geminiApiKey,
             normalHistory = vaultHistory.getHistory(false),
             meHistory = vaultHistory.getHistory(true),
-            vaultFiles = vaultHistory.getVaultFiles()
+            vaultFiles = vaultHistory.getVaultFiles(),
+            savedSignatures = vaultHistory.getSavedSignatures(),
+            readingStats = vaultHistory.loadReadingStats()
         )
     )
     val uiState: StateFlow<PdfUiState> = _uiState.asStateFlow()
@@ -87,7 +89,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                     PdfEngine.createSamplePdf(tmp)
                     tmp.copyTo(workingFile, overwrite = true)
                 }
-                openWorkingFile("DocCraft_Welcome_Guide.pdf", workingFile.absolutePath, isVault = false, resetState = true)
+                openWorkingFile("DocCraft_Constitution_and_Welcome.pdf", workingFile.absolutePath, isVault = false, resetState = true)
             } catch (t: Throwable) {
                 _uiState.update { it.copy(isLoading = false, statusMessage = "Startup error: ${t.message ?: "Error"}") }
             }
@@ -270,7 +272,8 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
             zoom = s.zoom,
             isLiquidMode = s.isLiquidMode,
             readingTheme = s.readingTheme,
-            timestamp = System.currentTimeMillis()
+            timestamp = System.currentTimeMillis(),
+            totalPages = s.pageCount.coerceAtLeast(1)
         )
         vaultHistory.saveHistoryEntry(s.isInMeMode, entry)
         _uiState.update {
@@ -780,10 +783,14 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
         if (drafts.isEmpty()) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val out = File(getApplication<Application>().cacheDir, "compiled_photos.pdf")
+            val rawOut = File(getApplication<Application>().cacheDir, "compiled_photos_raw.pdf")
+            val searchableOut = File(getApplication<Application>().cacheDir, "compiled_photos.pdf")
             withContext(Dispatchers.IO) {
-                PdfEngine.buildPdfFromPhotoDrafts(drafts, _uiState.value.aiReviewChanges, choice, out)
-                out.copyTo(workingFile, overwrite = true)
+                PdfEngine.buildPdfFromPhotoDrafts(drafts, _uiState.value.aiReviewChanges, choice, rawOut)
+                val ocrTexts = drafts.map { it.ocrText }
+                runCatching { PdfEngine.embedSearchableOcrLayer(rawOut, ocrTexts, searchableOut) }
+                    .onFailure { rawOut.copyTo(searchableOut, overwrite = true) }
+                searchableOut.copyTo(workingFile, overwrite = true)
             }
             _uiState.update { it.copy(photoDrafts = emptyList(), aiReviewChanges = emptyList()) }
             openWorkingFile("Scanned_Document.pdf", workingFile.absolutePath, isVault = false, resetState = true)
@@ -805,6 +812,265 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+    }
+
+    fun compressCurrentPdfToTargetKbUri(targetKb: Int, destUri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val tempOut = File(getApplication<Application>().cacheDir, "compressed_target.pdf")
+                val finalBytes = withContext(Dispatchers.IO) {
+                    val sz = PdfEngine.compressPdfToTargetKb(workingFile, targetKb, tempOut)
+                    getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                        FileInputStream(tempOut).use { inp -> inp.copyTo(out) }
+                    }
+                    sz
+                }
+                val finalKb = (finalBytes / 1024).coerceAtLeast(1)
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Portal-ready PDF saved ($finalKb KB / target $targetKb KB)!") }
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Target compression failed: ${t.message}") }
+            }
+        }
+    }
+
+    fun unlockCurrentPdfToUri(password: String, destUri: Uri) {
+        if (password.isBlank()) { showStatus("Enter the current PDF password"); return }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val tempOut = File(getApplication<Application>().cacheDir, "unlocked.pdf")
+                withContext(Dispatchers.IO) {
+                    PdfEngine.unlockPdfWithPassword(workingFile, password, tempOut)
+                    getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                        FileInputStream(tempOut).use { inp -> inp.copyTo(out) }
+                    }
+                }
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Unlocked PDF saved (password removed)!") }
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Unlock failed: Incorrect password or unsupported encryption") }
+            }
+        }
+    }
+
+    fun scrubMetadataToUri(destUri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val tempOut = File(getApplication<Application>().cacheDir, "scrubbed.pdf")
+                withContext(Dispatchers.IO) {
+                    PdfEngine.scrubPdfMetadata(workingFile, tempOut)
+                    getApplication<Application>().contentResolver.openOutputStream(destUri)?.use { out ->
+                        FileInputStream(tempOut).use { inp -> inp.copyTo(out) }
+                    }
+                }
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Hidden PDF metadata stripped & saved!") }
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Metadata scrub failed: ${t.message}") }
+            }
+        }
+    }
+
+    fun scanCurrentPageForPii() {
+        val page = _uiState.value.currentPage
+        val words = _uiState.value.wordBoxesByPage[page].orEmpty()
+        val found = PdfEngine.detectSensitivePii(page, words)
+        _uiState.update {
+            it.copy(
+                detectedPiiMatches = found,
+                statusMessage = if (found.isEmpty()) "No sensitive emails, phones, or IDs found on Page ${page + 1}" else "Found ${found.size} sensitive item(s) on Page ${page + 1}"
+            )
+        }
+    }
+
+    fun redactDetectedPii() {
+        val matches = _uiState.value.detectedPiiMatches
+        if (matches.isEmpty()) return
+        undoStack.addLast(_uiState.value.annotations)
+        redoStack.clear()
+        val newAnnots = matches.map { m ->
+            PdfAnnotation(
+                pageIndex = m.pageIndex,
+                tool = AnnotationTool.REDACT,
+                x = m.x,
+                y = m.y,
+                width = m.width,
+                height = m.height,
+                colorArgb = 0xFF000000.toInt()
+            )
+        }
+        _uiState.update {
+            it.copy(
+                annotations = it.annotations + newAnnots,
+                detectedPiiMatches = emptyList(),
+                canUndo = true,
+                canRedo = false,
+                statusMessage = "Redacted ${newAnnots.size} sensitive item(s) — tap Save PDF to export"
+            )
+        }
+    }
+
+    fun saveAndSetSignature(pngBytes: ByteArray, label: String = "Signature") {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { vaultHistory.saveSignature(label, pngBytes) }
+            val updated = withContext(Dispatchers.IO) { vaultHistory.getSavedSignatures() }
+            _uiState.update { it.copy(savedSignatures = updated) }
+            setPendingSignature(pngBytes)
+        }
+    }
+
+    fun deleteSavedSignature(path: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { vaultHistory.deleteSavedSignature(path) }
+            val updated = withContext(Dispatchers.IO) { vaultHistory.getSavedSignatures() }
+            _uiState.update { it.copy(savedSignatures = updated, statusMessage = "Removed saved signature") }
+        }
+    }
+
+    fun toggleToolbarCollapsed() {
+        _uiState.update { it.copy(isToolbarCollapsed = !it.isToolbarCollapsed) }
+    }
+
+    fun toggleFavoriteHistory(sourcePath: String) {
+        val isMe = _uiState.value.isInMeMode
+        vaultHistory.toggleFavoriteHistory(isMe, sourcePath)
+        _uiState.update {
+            it.copy(
+                normalHistory = vaultHistory.getHistory(false),
+                meHistory = vaultHistory.getHistory(true)
+            )
+        }
+    }
+
+    fun cycleTtsSpeechRate() {
+        val next = when (_uiState.value.ttsSpeechRate) {
+            0.8f -> 1.0f
+            1.0f -> 1.25f
+            1.25f -> 1.5f
+            1.5f -> 2.0f
+            else -> 0.8f
+        }
+        runCatching { tts?.setSpeechRate(next) }
+        _uiState.update { it.copy(ttsSpeechRate = next, statusMessage = "Voice speed: ${next}x") }
+    }
+
+    fun toggleGestureMode() {
+        _uiState.update {
+            val next = !it.isGestureModeEnabled
+            it.copy(
+                isGestureModeEnabled = next,
+                statusMessage = if (next) "Quick Gestures ON: Swipe flat to Highlight, box/circle to Capture" else "Quick Gestures OFF"
+            )
+        }
+    }
+
+    fun getStudyNoteLinks(): List<StudyNoteLink> {
+        val s = _uiState.value
+        val list = mutableListOf<StudyNoteLink>()
+        s.bookmarks.forEach { b ->
+            list.add(StudyNoteLink(pageIndex = b.pageIndex, kind = "Bookmark", text = b.title))
+        }
+        s.annotations.forEach { a ->
+            if (a.text.isNotBlank() || a.tool == AnnotationTool.HIGHLIGHT) {
+                val snippet = a.text.ifBlank {
+                    val words = s.wordBoxesByPage[a.pageIndex].orEmpty()
+                        .filter { w -> w.x + w.width >= a.x && w.x <= a.x + a.width && w.y + w.height >= a.y && w.y <= a.y + a.height }
+                        .joinToString(" ") { it.text }
+                    words.ifBlank { "Highlighted passage on Page ${a.pageIndex + 1}" }
+                }
+                list.add(StudyNoteLink(pageIndex = a.pageIndex, kind = a.tool.label, text = snippet))
+            }
+        }
+        return list.sortedBy { it.pageIndex }
+    }
+
+    fun buildFlashcards(): List<FlashcardItem> {
+        val s = _uiState.value
+        val cards = mutableListOf<FlashcardItem>()
+        getStudyNoteLinks().forEach { item ->
+            cards.add(
+                FlashcardItem(
+                    pageIndex = item.pageIndex,
+                    prompt = "Recall your ${item.kind} from Page ${item.pageIndex + 1} (${s.fileName.take(22)}):",
+                    answer = item.text
+                )
+            )
+        }
+        if (cards.isEmpty()) {
+            s.extractedPagesText.entries.sortedBy { it.key }.take(5).forEach { (pg, txt) ->
+                val sentences = txt.replace('\n', ' ').split(Regex("[.!?]+")).map { it.trim() }.filter { it.length > 18 }
+                sentences.take(2).forEachIndexed { i, sent ->
+                    cards.add(
+                        FlashcardItem(
+                            pageIndex = pg,
+                            prompt = "Key Concept ${i + 1} on Page ${pg + 1} — What does this section cover?",
+                            answer = "$sent."
+                        )
+                    )
+                }
+            }
+        }
+        return cards
+    }
+
+    fun runScrubAndShareRecipe(context: Context) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                val page = _uiState.value.currentPage
+                val words = _uiState.value.wordBoxesByPage[page].orEmpty()
+                val pii = PdfEngine.detectSensitivePii(page, words)
+                val piiAnnots = pii.map { m ->
+                    PdfAnnotation(pageIndex = m.pageIndex, tool = AnnotationTool.REDACT, x = m.x, y = m.y, width = m.width, height = m.height, colorArgb = 0xFF000000.toInt())
+                }
+                val s = _uiState.value
+                val redactedTmp = File(context.cacheDir, "recipe_redacted.pdf")
+                val cleanOut = File(context.cacheDir, s.fileName.removeSuffix(".pdf") + "_privacy_clean.pdf")
+                withContext(Dispatchers.IO) {
+                    val allAnnots = s.annotations + piiAnnots
+                    if (allAnnots.isNotEmpty() || s.watermark != null || s.headerFooter != null || s.pageRotations.isNotEmpty()) {
+                        PdfEngine.saveEditedPdf(workingFile, redactedTmp, allAnnots, s.pageRotations, s.watermark, s.headerFooter, PdfMetadata())
+                    } else {
+                        workingFile.copyTo(redactedTmp, overwrite = true)
+                    }
+                    PdfEngine.scrubPdfMetadata(redactedTmp, cleanOut)
+                }
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Metadata stripped & ${pii.size} PII item(s) redacted!") }
+                PdfEngine.shareFile(context, cleanOut, "application/pdf", "Share Privacy-Clean PDF")
+            } catch (t: Throwable) {
+                _uiState.update { it.copy(isLoading = false, statusMessage = "Recipe failed: ${t.message}") }
+            }
+        }
+    }
+
+    fun toggleReadingRuler() {
+        _uiState.update {
+            val next = !it.isReadingRulerEnabled
+            it.copy(isReadingRulerEnabled = next, statusMessage = if (next) "Reading Focus Ruler ON" else "Reading Focus Ruler OFF")
+        }
+    }
+
+    fun buildStudyNotesSummary(): String {
+        val s = _uiState.value
+        return buildString {
+            append("DocCraft Study Notes — ${s.fileName}\n")
+            append("====================================\n\n")
+            if (s.bookmarks.isNotEmpty()) {
+                append("BOOKMARKS:\n")
+                s.bookmarks.forEach { b -> append("• Page ${b.pageIndex + 1}: ${b.title}\n") }
+                append("\n")
+            }
+            val notes = s.annotations.filter { it.text.isNotBlank() || it.tool == AnnotationTool.HIGHLIGHT }
+            if (notes.isNotEmpty()) {
+                append("NOTES & HIGHLIGHTS:\n")
+                notes.forEach { a ->
+                    val detail = a.text.ifBlank { a.tool.label }
+                    append("• Page ${a.pageIndex + 1} [${a.tool.label}]: $detail\n")
+                }
+            } else {
+                append("No highlights or notes added yet.\n")
+            }
+        }.trim()
     }
 
     fun compressCurrentPdfToUri(level: CompressionLevel, destUri: Uri) {
@@ -870,14 +1136,22 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
             } ?: return@launch
             val cleanPng = withContext(Dispatchers.IO) { PdfEngine.processSignaturePhoto(raw, inkArgb) }
-            setPendingSignature(cleanPng)
+            saveAndSetSignature(cleanPng, "PhotoSig")
         }
     }
 
     // --- Standard Viewer & Markup Controls ---
     fun setCurrentPage(pageIndex: Int) {
-        val clamped = pageIndex.coerceIn(0, (_uiState.value.pageCount - 1).coerceAtLeast(0))
-        _uiState.update { it.copy(currentPage = clamped) }
+        val cur = _uiState.value
+        val prevPage = cur.currentPage
+        val clamped = pageIndex.coerceIn(0, (cur.pageCount - 1).coerceAtLeast(0))
+        val updatedStats = if (clamped != prevPage) vaultHistory.recordPageRead() else cur.readingStats
+        val celebrationMsg = when {
+            updatedStats.streakDays > cur.readingStats.streakDays -> "Streak extended to ${updatedStats.streakDays} days!"
+            cur.pageCount > 1 && clamped == cur.pageCount - 1 && prevPage != clamped -> "Finished ${cur.fileName} (${cur.pageCount} pages)!"
+            else -> cur.statusMessage
+        }
+        _uiState.update { it.copy(currentPage = clamped, readingStats = updatedStats, statusMessage = celebrationMsg) }
         persistCurrentHistory()
         renderWindowAroundPage(clamped)
         if (_uiState.value.isTranslateReaderMode) {
@@ -1014,6 +1288,7 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching {
                     val targetLocale = if (s.isTranslateReaderMode) Locale.forLanguageTag(s.translateTargetLang.bcp47) else Locale.getDefault()
                     tts?.language = targetLocale
+                    tts?.setSpeechRate(s.ttsSpeechRate)
                 }
                 tts?.speak(txt, TextToSpeech.QUEUE_FLUSH, null, "doccraft_tts")
                 val label = if (s.isTranslateReaderMode) "${s.translateTargetLang.displayName} Page ${page + 1}" else "Page ${page + 1}"
