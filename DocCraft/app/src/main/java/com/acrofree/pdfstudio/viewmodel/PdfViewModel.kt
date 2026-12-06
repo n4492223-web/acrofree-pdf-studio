@@ -298,13 +298,17 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                     if (!_uiState.value.renderedPages.containsKey(i)) {
                         val rot = rotations[i] ?: 0
                         val bmp = runCatching { PdfEngine.renderPageBitmap(workingFile, i, scale = 2.6f, extraRotation = rot) }.getOrNull()
+                        if (bmp != null) {
+                            _uiState.update { s ->
+                                val trimmed = s.renderedPages.filterKeys { kotlin.math.abs(it - centerPage) <= 6 }
+                                s.copy(renderedPages = trimmed + (i to bmp))
+                            }
+                        }
                         val words = runCatching { PdfEngine.extractWordBoxes(workingFile, i) }.getOrDefault(emptyList())
                         val outlines = PdfEngine.computeSuggestedOutlines(words)
                         val pageText = words.joinToString(" ") { it.text }
                         _uiState.update { s ->
-                            val trimmed = s.renderedPages.filterKeys { kotlin.math.abs(it - centerPage) <= 6 }
                             s.copy(
-                                renderedPages = if (bmp != null) trimmed + (i to bmp) else trimmed,
                                 wordBoxesByPage = s.wordBoxesByPage + (i to words),
                                 suggestedOutlinesByPage = s.suggestedOutlinesByPage + (i to outlines),
                                 extractedPagesText = if (pageText.isNotBlank()) s.extractedPagesText + (i to pageText) else s.extractedPagesText
